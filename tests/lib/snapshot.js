@@ -15,7 +15,7 @@ function snap(D, DD, el) {
   const names = {};
   B.parts.forEach((q) => { const k = `${q.role}|${q.s}|${q.n}|${q.m}`; names[k] = (names[k] || 0) + 1; });
   const out = { size: norm(B.size), min: norm(B.min), n: parts.length, parts: hash(parts), names, hw: norm(B.hw || []), info: norm(B.info || []), spec: B.spec || [], labels: hash(norm(B.labels || [])), chain: norm(B.chain || null) };
-  out.bom = D.bomRows(el).map((row) => row.map(r));
+  out.bom = D.bomRows(el).map((row) => row.slice(0, 8).map(r)); // 앞의 여덟 열 (아홉째 ‘기호’는 3.11에서 더한 것 — unit_asm이 따로 봄)
   out.cost = D.cost(el).lines.map((l) => [l.key, l.qty, l.unit]);
   if (DD && B.parts.length) {
     const O = DD.outlines(el);

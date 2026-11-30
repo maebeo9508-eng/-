@@ -131,7 +131,7 @@
       heading('판재', '재단 치수 (맞댐 이음 기준)');
       const rows = [];
       b.sheets.forEach((s) => {
-        b.panels.filter((r) => r.g === s.g).forEach((r) => rows.push([r.nt ? `${r.n} (${r.nt})` : r.cut === 'poly' ? `${r.n} (다각형)` : r.n, s.mat, fmt(r.l), fmt(r.w), fmt(r.t), `${r.q}`]));
+        b.panels.filter((r) => r.g === s.g).forEach((r) => rows.push([`${r.tag} · ${r.nt ? `${r.n} (${r.nt})` : r.cut === 'poly' ? `${r.n} (다각형)` : r.n}`, s.mat, fmt(r.l), fmt(r.w), fmt(r.t), `${r.q}`]));
         rows.push({ total: true, cells: [`${s.mat} 원장`, `${s.sh} × ${s.sw}`, '', '', '', `${s.count}장`] });
       });
       table([{ w: 0.26, head: '이름' }, { w: 0.26, head: '자재' }, { w: 0.13, head: '길이', align: 'right' }, { w: 0.12, head: '폭', align: 'right' }, { w: 0.11, head: '두께', align: 'right' }, { w: 0.12, head: '수량', align: 'right' }], rows);
@@ -140,7 +140,7 @@
       heading('각재·파이프', '자르는 길이');
       const rows = [];
       b.stocks.forEach((s) => {
-        b.bars.filter((r) => r.m === s.m).forEach((r) => rows.push([r.n, s.mat, fmt(r.len), [r.slant ? '끝을 각도에 맞춰' : '', r.taper ? `테이퍼 ${Math.round(r.taper * 100)}%` : '', r.nt || ''].filter(Boolean).join(' · '), `${r.q}`]));
+        b.bars.filter((r) => r.m === s.m).forEach((r) => rows.push([`${r.tag} · ${r.n}`, s.mat, fmt(r.len), [r.slant ? '끝을 각도에 맞춰' : '', r.taper ? `테이퍼 ${Math.round(r.taper * 100)}%` : '', r.nt || ''].filter(Boolean).join(' · '), `${r.q}`]));
         rows.push({ total: true, cells: [`원자재 ${s.stock / 1000}m`, `모두 ${(s.total / 1000).toFixed(1)}m · 약 ${s.kg}kg`, '', s.joined ? `긴 것 ${s.joined}개 이음` : `자투리 ${(s.waste / 1000).toFixed(1)}m`, `${s.count}본`] });
       });
       table([{ w: 0.24, head: '이름' }, { w: 0.34, head: '자재' }, { w: 0.13, head: '길이', align: 'right' }, { w: 0.17, head: '비고' }, { w: 0.12, head: '수량', align: 'right' }], rows);
@@ -152,7 +152,7 @@
     if (b.tops.length) {
       heading('상판', '길이 × 깊이 × 두께');
       table([{ w: 0.2, head: '이름' }, { w: 0.38, head: '자재' }, { w: 0.14, head: '길이', align: 'right' }, { w: 0.1, head: '깊이', align: 'right' }, { w: 0.08, head: '두께', align: 'right' }, { w: 0.1, head: '수량', align: 'right' }],
-        b.tops.map((t) => [t.n, t.mat, fmt(t.l), fmt(t.w), fmt(t.t), `${t.q}`]));
+        b.tops.map((t) => [`${t.tag} · ${t.n}`, t.mat, fmt(t.l), fmt(t.w), fmt(t.t), `${t.q}`]));
     }
     if (b.lite) {
       heading('LED 조명', b.lite.text);
@@ -231,12 +231,55 @@
     return pages;
   }
 
-  /** 설계도면 PDF의 쪽들: [{ kind: 'sheet'|'bom', canvas, w, h }] */
+  /* ── 조립도 쪽 (A4 가로): 부재를 벌려 놓은 그림에 부품 기호, 오른쪽에 부품표. 부재표 줄이 둘보다 적으면 만들지 않음 ── */
+  function asmCanvas(el) {
+    if (el.kind === 'model' || !App.designAsm) return null;
+    const A = App.designAsm.layout(el), n = A.rows.length;
+    if (n < 2 || !A.L.B.parts.length) return null;
+    const cv = newCanvas(LAND), ctx = cv.getContext('2d'), W = LAND.W, H = LAND.H, M = 70;
+    ctx.fillStyle = ACCENT; ctx.fillRect(M, M - 14, 80, 9);
+    text(ctx, '조립도', M, M + 34, 40, 800);
+    text(ctx, `${el.name} — 부재를 벌려 놓은 그림 · 기호는 부재표와 같음`, M + 150, M + 37, 24, 500, MUTE, 'left', W * 0.55);
+    text(ctx, `${today()} · ${projectName()}`, W - M, M + 37, 21, 500, MUTE, 'right', W * 0.3);
+    ctx.fillStyle = LINE; ctx.fillRect(M, M + 70, W - 2 * M, 2);
+    const top = M + 96, bottom = H - M - 30, cols = n > 28 ? 2 : 1, per = Math.ceil(n / cols);
+    const RH = Math.max(26, Math.min(46, (bottom - top - 56) / per)), tw = cols === 1 ? W * 0.37 : W * 0.5, cw = (tw - (cols - 1) * 30) / cols, tx = W - M - tw;
+    // 그림
+    const area = { x: M, y: top, w: tx - M - 40, h: bottom - top }, k = Math.min(area.w / A.w, area.h / A.h);
+    ctx.save();
+    ctx.setTransform(k, 0, 0, k, area.x + (area.w - A.w * k) / 2, area.y + (area.h - A.h * k) / 2 + A.h * k);
+    App.designAsm.draw(ctx, el, { px: 2.2 / k, legend: false });
+    ctx.restore();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    // 부품표
+    const fs = Math.round(RH * 0.5);
+    for (let c = 0; c < cols; c++) {
+      const x = tx + c * (cw + 30);
+      ctx.fillStyle = SOFT; ctx.fillRect(x, top, cw, 44);
+      text(ctx, '기호', x + 12, top + 22, 20, 700, MUTE); text(ctx, '이름 · 재단 치수 (mm)', x + 84, top + 22, 20, 700, MUTE); text(ctx, '수량', x + cw - 12, top + 22, 20, 700, MUTE, 'right');
+      ctx.fillStyle = INK; ctx.fillRect(x, top, cw, 2);
+    }
+    A.rows.slice(0, per * cols).forEach((r, i) => {
+      const x = tx + Math.floor(i / per) * (cw + 30), y = top + 44 + (i % per) * RH + RH / 2, rr = RH * 0.36;
+      ctx.beginPath(); ctx.arc(x + 14 + rr, y, rr, 0, Math.PI * 2); ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.lineWidth = 2.4; ctx.strokeStyle = ACCENT; ctx.stroke();
+      text(ctx, r.tag, x + 14 + rr, y + 1, Math.round(rr * (r.tag.length > 1 ? 0.95 : 1.25)), 800, ACCENT, 'center');
+      const qt = `${r.q}${r.unit}`;
+      text(ctx, qt, x + cw - 12, y, fs, 700, INK, 'right');
+      text(ctx, App.designAsm.rowText(r), x + 84, y, fs, 500, INK, 'left', cw - 84 - 24 - qt.length * fs * 0.62);
+      ctx.fillStyle = LINE; ctx.fillRect(x, y + RH / 2 - 1, cw, 1);
+    });
+    text(ctx, '벌린 거리는 보기 좋게 잡은 것입니다 (실제 간격 아님) · 재단한 판에 기호를 적어 두고 그림대로 맞추세요', M, H - M + 2, 19, 500, MUTE, 'left', W - 2 * M);
+    return cv;
+  }
+
+  /** 설계도면 PDF의 쪽들: [{ kind: 'sheet'|'asm'|'bom', canvas, w, h }] */
   function pagesOf(els) {
     const out = [];
     els.forEach((el) => {
       const s = sheetCanvas(el, { hidden: App.current.designHidden !== false, dims: App.current.designDims !== false, doors: App.current.designDoors !== false });
       out.push({ kind: 'sheet', canvas: s.canvas, w: LAND.W, h: LAND.H, scale: s.scale, name: el.name });
+      const a = asmCanvas(el);
+      if (a) out.push({ kind: 'asm', canvas: a, w: LAND.W, h: LAND.H, name: el.name });
       bomCanvases(el).forEach((cv) => out.push({ kind: 'bom', canvas: cv, w: PORT.W, h: PORT.H, name: el.name }));
     });
     return out;
@@ -258,7 +301,7 @@
       const blob = App.exporter.pdfFromPages(pages, PT(LAND.W), PT(LAND.H));
       const name = `${safe(els.length > 1 ? projectName() : cur.name)}_설계도면_${App.exporter.stamp()}.pdf`;
       App.ui.busy(false);
-      if (!o.noSave) App.exporter.saved(App.exporter.download(name, blob, 'application/pdf'), `‘${name}’을 저장했습니다 (${pages.length}쪽: 도면 A4 가로 + 부재표).`);
+      if (!o.noSave) App.exporter.saved(App.exporter.download(name, blob, 'application/pdf'), `‘${name}’을 저장했습니다 (${pages.length}쪽: 도면 · 조립도 A4 가로 + 부재표).`);
       return { name, blob, pages: pages.map((p) => ({ kind: p.kind, w: p.w, h: p.h })) };
     } finally {
       App.ui.busy(false);
@@ -344,5 +387,5 @@
     return { name, ...r };
   }
 
-  App.designOut = { exportPdf, exportPng, exportCsv, exportGlb, exportDxf, buildDxf, pagesOf, sheetCanvas, bomCanvases, SCALES };
+  App.designOut = { exportPdf, exportPng, exportCsv, exportGlb, exportDxf, buildDxf, pagesOf, sheetCanvas, asmCanvas, bomCanvases, SCALES };
 })();

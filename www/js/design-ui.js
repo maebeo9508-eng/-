@@ -8,6 +8,8 @@
   const fmt = (v) => DD().fmt(v);
   const isMode = () => App.modes.is('design');
   const cur = () => D().current();
+  /** 설계 종류가 스스로 다루는 화면 (KINDS[종류].ui — 아트월: 구역·개구부를 눌러 고르고 끌기, design-art-ui.js). 없으면 null */
+  const ext = (el) => (el && D().KINDS[el.kind] && D().KINDS[el.kind].ui) || null;
   const render = () => { if (App.plan) App.plan.requestRender(); renderQuick(); previewKick(); if (App.design3d) App.design3d.kick(); };
   const numIn = (v) => { const n = Number(String(v == null ? '' : v).replace(/[,\s]/g, '')); return Number.isFinite(n) ? n : NaN; };
   let sel = null;       // 고른 부재 id
@@ -486,20 +488,21 @@
     if (el.kind === 'model') return `${head}<div class="empty"><div class="empty-title">${esc(el.name)}</div><p>내려받은 3D 모델은 부재표가 없습니다. 크기는 속성에서 보고, ‘내 사물’에서 도면에 놓을 수 있습니다.</p></div>`;
     const b = D().bom(el);
     const sec = (title, sub, rows, cls = '') => (rows.length ? `<section class="sum-sec${cls}"><h3 class="sum-title">${esc(title)}${sub ? ` <small>${esc(sub)}</small>` : ''}</h3><table class="sum-table"><tbody>${rows.join('')}</tbody></table></section>` : '');
-    const tr = (label, value, note = '', cls = '') => `<tr${cls ? ` class="is-${cls}"` : ''}><th scope="row">${esc(label)}</th><td>${esc(value)}${note ? `<small>${esc(note)}</small>` : ''}</td></tr>`;
+    // tag: 부품 기호 (조립도의 풍선과 같은 글자)
+    const tr = (label, value, note = '', cls = '', tag = '') => `<tr${cls ? ` class="is-${cls}"` : ''}><th scope="row">${tag ? `<b class="ds-tag" title="부품 기호 — ‘조립’ 그림의 풍선과 같은 글자">${esc(tag)}</b>` : ''}${esc(label)}</th><td>${esc(value)}${note ? `<small>${esc(note)}</small>` : ''}</td></tr>`;
     let html = head;
     if (b.spec.length) html += sec('마감사양', '', b.spec.map((t) => { const i = t.indexOf(':'); return tr(i > 0 ? t.slice(0, i) : t, i > 0 ? t.slice(i + 1).trim() : ''); }));
     b.sheets.forEach((s) => {
-      const rows = b.panels.filter((r) => r.g === s.g).map((r) => tr(r.n, `${r.q}장`, `${fmt(r.l)} × ${fmt(r.w)} × ${fmt(r.t)} mm${r.cut === 'poly' ? ' · 다각형 (윤곽대로 자름)' : ''}${r.nt ? ` · ${r.nt}` : ''}`));
+      const rows = b.panels.filter((r) => r.g === s.g).map((r) => tr(r.n, `${r.q}장`, `${fmt(r.l)} × ${fmt(r.w)} × ${fmt(r.t)} mm${r.cut === 'poly' ? ' · 다각형 (윤곽대로 자름)' : ''}${r.nt ? ` · ${r.nt}` : ''}`, '', r.tag));
       rows.push(tr(`원장 (${s.sh} × ${s.sw})`, `${s.count}장`, `넓이 ${s.area}㎡ · 약 ${s.kg}kg · 톱날 3mm 어림`, 'total'));
       html += sec(s.mat, '재단 치수: 길이 × 폭 × 두께', rows);
     });
     b.stocks.forEach((s) => {
-      const rows = b.bars.filter((r) => r.m === s.m).map((r) => tr(r.n, `${r.q}개`, `${fmt(r.len)} mm${r.slant ? ' · 비스듬히 (끝을 각도에 맞춰)' : ''}${r.taper ? ` · 끝을 가늘게 (${Math.round(r.taper * 100)}%)` : ''}${r.nt ? ` · ${r.nt}` : ''}`));
+      const rows = b.bars.filter((r) => r.m === s.m).map((r) => tr(r.n, `${r.q}개`, `${fmt(r.len)} mm${r.slant ? ' · 비스듬히 (끝을 각도에 맞춰)' : ''}${r.taper ? ` · 끝을 가늘게 (${Math.round(r.taper * 100)}%)` : ''}${r.nt ? ` · ${r.nt}` : ''}`, '', r.tag));
       rows.push(tr(`원자재 ${s.stock / 1000}m`, `${s.count}본`, `모두 ${(s.total / 1000).toFixed(1)}m · 자투리 ${(s.waste / 1000).toFixed(1)}m · 약 ${s.kg}kg${s.joined ? ` · 원자재보다 긴 것 ${s.joined}개 (이어야 함)` : ''}`, 'total'));
       html += sec(s.mat, `1m에 약 ${s.kgm}kg`, rows);
     });
-    if (b.tops.length) html += sec('상판', '길이 × 깊이 × 두께', b.tops.map((t) => tr(`${t.n} · ${t.mat}`, `${t.q}개`, `${fmt(t.l)} × ${fmt(t.w)} × ${fmt(t.t)} mm`)));
+    if (b.tops.length) html += sec('상판', '길이 × 깊이 × 두께', b.tops.map((t) => tr(`${t.n} · ${t.mat}`, `${t.q}개`, `${fmt(t.l)} × ${fmt(t.w)} × ${fmt(t.t)} mm`, '', t.tag)));
     if (b.led) html += sec('전광판', '제품마다 다르니 사양서로 확인', [tr('LED 캐비닛', `${b.led.count}개`, `${b.led.cab.name} mm · ${b.led.cols} × ${b.led.rows}`), tr('화면 무게', `약 ${Math.round(b.led.kgScreen)}kg`), tr('최대 전력', `${(b.led.maxW / 1000).toFixed(1)}kW`, `20A 회로 ${b.led.circuits}개 넘게`)]);
     if (b.lite) html += sec('LED 조명', `${b.lite.text} · 어림`, b.lite.lines.map((l) => tr(l.name, `${l.qty}${l.unit}`, l.note)));
     if (b.fin.length) html += sec('마감재', '사 오는 것 · 수량은 어림', b.fin.map((x) => tr(x.n, `${x.q.toLocaleString('ko-KR')}${x.u}`, x.note)));
@@ -846,10 +849,10 @@
   /** 접어 둔 휴대폰 화면: 위 막대에서 고른 뒤 막대를 닫음 */
   const closeTopBar = () => { if (App.ui.bars) App.ui.bars.set('top', false); }; // 휴대폰의 설계물·표시 메뉴 닫기 (init에서 채움)
   class DSelect {
-    activate() { this.drag = null; this.pan = null; this.press = null; this.label = null; }
+    activate() { this.drag = null; this.pan = null; this.press = null; this.label = null; this.xd = null; this.xtap = null; }
     down(ev) {
       const el = cur();
-      this.press = ev; this.drag = null; this.pan = null; this.label = null;
+      this.press = ev; this.drag = null; this.pan = null; this.label = null; this.xd = null; this.xtap = null;
       if (!el) return;
       const s = App.plan.view.scale, w = ev.world, v = viewNow();
       // 치수 글자 (고른 부재의 크기·자리, 아무것도 안 골랐으면 전체 폭·높이): 누르고 떼면 숫자로 고침
@@ -867,6 +870,9 @@
       }
       // 2) 치수 글자 위: 끌면 화면 이동
       if (this.label) { this.pan = { x: ev.x, y: ev.y }; return; }
+      // 2-1) 설계 종류가 스스로 다루는 자리 (아트월의 구역·개구부·경계 손잡이): 그쪽이 받으면 여기서 끝
+      const xk = ext(el);
+      if (xk && xk.down && xk.down(this, el, ev, h)) return;
       // 3) 부재 고르기 → 직접 그린 부재는 끌어 옮김 (값으로 만든 부재는 끌면 화면 이동).
       //    이미 고른 부재가 이 자리 아래(다른 부재 뒤)에 있으면 그대로 두고, 손을 떼면 그 뒤 부재로 넘어감
       this.stack = null; this.cellTap = null;
@@ -886,6 +892,7 @@
       } else this.pan = { x: ev.x, y: ev.y };
     }
     move(ev) {
+      if (this.xd) { const xk = ext(cur()); if (xk && xk.move) xk.move(this, ev); return; }
       if (this.pan) {
         if (this.label && !dragged(ev, this.press)) return;
         this.label = null;
@@ -967,6 +974,7 @@
     up(ev) {
       const g = this.drag, press = this.press, lab = this.label;
       this.pan = null; this.drag = null; this.press = null; this.label = null;
+      if (this.xd || this.xtap) { const xk = ext(cur()), xd = this.xd, xt = this.xtap; this.xd = null; this.xtap = null; if (xk && xk.up) xk.up(this, ev, press, xd, xt); return; }
       if (g && g.started) {
         if (g.kind === 'vtx') tidyPoly(g); // 이웃 점에 겹치거나 한 줄에 놓인 꼭짓점은 없앰
         steady(() => { DD().freeze(null); App.doc.commit(); });
@@ -996,10 +1004,16 @@
     }
     cancel() {
       if (this.drag && this.drag.started) { DD().freeze(null); App.doc.rollback(); }
-      this.pan = null; this.drag = null; this.press = null; this.label = null; this.stack = null; this.cellTap = null;
+      if (this.xd) { const xk = ext(cur()); if (xk && xk.cancel) xk.cancel(this, this.xd); }
+      this.pan = null; this.drag = null; this.press = null; this.label = null; this.stack = null; this.cellTap = null; this.xd = null; this.xtap = null;
       render();
     }
-    escape() { if (sel) { sel = null; formKey = ''; refreshPanes(); render(); return true; } return false; }
+    escape() {
+      if (sel) { sel = null; formKey = ''; refreshPanes(); render(); return true; }
+      const xk = ext(cur());
+      if (xk && xk.escape && xk.escape()) { quickKey = ''; renderQuick(); render(); return true; }
+      return false;
+    }
     overlay(plan) {
       const el = cur();
       if (!el || !isMode()) return;
@@ -1016,6 +1030,8 @@
         if (ctx.measureText(t).width < w - 8 * px && h > 26 * px) { ctx.fillStyle = col; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(t, a.x + w / 2, a.y + h / 2); }
         ctx.restore();
       }
+      const xk = ext(el);
+      if (xk && xk.overlay) { xk.overlay(plan, el, this); App.draw.worldTransform(plan); }
       const hs = sel ? handlesOf(el) : sizeHandles(el);
       hs.forEach((k) => {
         ctx.save();
@@ -1558,13 +1574,30 @@
     const bar = document.getElementById('dsQuick');
     if (!bar) return;
     const el = isMode() ? cur() : null;
-    const show = !!el && el.kind !== 'model' && App.ui.tool === 'dselect';
+    const show = !!el && el.kind !== 'model' && App.ui.tool === 'dselect' && viewNow() !== 'asm'; // 조립도는 보기만: 막대를 치워 그림을 넓게
     if (bar.hidden !== !show) { bar.hidden = !show; quickKey = ''; if (App.plan) render(); }
     const stageEl = document.getElementById('stage');
     if (!show) { if (stageEl) stageEl.classList.remove('has-dsq'); if (App.ui.syncRow) App.ui.syncRow(); return; }
     const v = viewNow(), q = sel ? D().build(el).parts.find((x) => x.id === sel && !x.halo) : null, user = q && q.user;
     const compact = compactBar(), top3d = !!axesOf(v).top; // 3D에서 내려다볼 때: 앞·뒤 단추가 위·아래
     const tight = foldedPhone(); // 접어 둔 휴대폰 화면: 넣기 줄도 접어 둠 (‘＋ 넣기’ 하나만 — 누르면 펼쳐지고, 넣거나 도면을 만지면 접힘)
+    // 설계 종류가 스스로 그리는 막대 (아트월: 구역·개구부를 고르고 넣기). 부재를 골랐을 때는 보통 막대
+    const xk = ext(el), xq = xk && xk.quick && !q ? xk.quick(el, { v, compact, tight, open: addOpen == null ? !tight : addOpen }) : null;
+    if (xq) {
+      cell = null; cellKind = '';
+      if (stageEl) stageEl.classList.toggle('has-dsq', !!xq.busy);
+      bar.classList.toggle('is-addopen', !!xq.addopen);
+      if (xq.key !== quickKey) {
+        quickKey = xq.key;
+        bar.dataset.state = xq.state;
+        bar.classList.toggle('is-3d', v === 'iso'); bar.classList.toggle('is-compact', compact); bar.classList.remove('is-open');
+        bar.innerHTML = xq.html;
+        App.icons.apply(bar);
+        document.documentElement.style.setProperty('--dsq-h', `${bar.offsetHeight || 54}px`);
+        if (App.ui.syncRow) App.ui.syncRow();
+      }
+      return;
+    }
     // 고른 칸: 부재를 고르거나 설계물·그림이 바뀌면 풀고, 부재가 바뀌었으면(되돌리기 따위) 같은 칸이 아직 있는지 다시 봄
     if (cell && (q || cell.id !== el.id || !(v === 'front' || v === 'all'))) { cell = null; cellKind = ''; }
     if (cell && cell.B !== D().build(el)) { const c2 = cellAt(el, (cell.x[0] + cell.x[1]) / 2, (cell.z[0] + cell.z[1]) / 2); cell = sameCell(c2, cell) ? { ...c2, B: D().build(el) } : null; if (!cell) cellKind = ''; }
@@ -1655,6 +1688,8 @@
     }
   }
   function quickAct(name, btn) {
+    const xk = ext(cur());
+    if (xk && xk.act) { const r = xk.act(name, btn, cur()); if (r !== undefined) return r; }
     const d = btn && btn.dataset.d ? btn.dataset.d.split(',').map(Number) : null;
     switch (name) {
       case 'cell': { // 칸에 넣을 것: 봉은 바로, 나머지는 몇 개인지 둘째 줄에서
@@ -2014,7 +2049,7 @@
       title: '설계 모드 쓰는 법',
       html: `<div class="ds-help">
         <h3>1. 그림 고르기</h3>
-        <ul><li>위쪽 <b>정면 · 평면 · 측면</b>으로 보는 방향을 바꿉니다. <b>입체</b>는 돌려 보며 고치는 3D 화면, <b>전체</b>는 네 그림 한 장(PDF와 같음).</li>
+        <ul><li>위쪽 <b>정면 · 평면 · 측면</b>으로 보는 방향을 바꿉니다. <b>입체</b>는 돌려 보며 고치는 3D 화면, <b>전체</b>는 네 그림 한 장(PDF와 같음), <b>조립</b>은 부재를 벌려 놓고 부품 기호(A, B, C…)를 붙인 조립도입니다 (기호는 집계·부재표와 같음).</li>
           <li>휠·두 손가락으로 확대하고 빈 곳을 끌면 화면이 움직입니다. 부재를 고치는 동안 화면은 저절로 움직이지 않습니다 (전체를 보려면 <b>화면 맞춤</b>).</li>
           ${!(App.ui.mobile && App.ui.mobile.matches) ? '' : foldedPhone()
     ? '<li><b>휴대폰</b>: 막대를 접어 두었습니다 — 위쪽 단추(<b>정면 ▾</b>)로 보는 그림을 바꾸고, <b>왼쪽 위 ☰</b>를 열면 모드·파일·설정과 <b>설계물 이름</b> 단추(설계물 바꾸기·＋ 새 설계·치수/숨은선/미리보기·3D 보기)가 나옵니다. 아래에는 <b>도구</b>·<b>＋ 넣기</b>·화면 맞춤·<b>속성·집계</b> 단추가 있고, 부재나 빈 칸을 고르면 그 자리가 고른 것의 단추로 바뀝니다.</li>'
@@ -2031,20 +2066,23 @@
           <li><b>네모가 아닌 모양</b>: <b>더보기 → 기울기</b>로 판을 비스듬히(사선 선반·기운 등받이 — 기울인 뒤 주황 <b>돌리기 점</b>을 끌어 각도를 바꿈), <b>모양</b>으로 사다리꼴·삼각형·육각형·둥글게(바꾼 뒤 <b>꼭짓점을 끌어</b> 마음대로), <b>테이퍼</b>로 다리 끝을 가늘게 합니다.</li>
           <li><b>문·서랍</b>: 판을 고르고 <b>더보기 → 문·서랍</b>에서 문(왼쪽·오른쪽 경첩)·서랍 앞판·서랍 통으로 정하면 <b>3D 보기</b>에서 열립니다 (속성의 ‘3D에서 움직임’과 같음). 빈 칸에 맞는 문짝·서랍은 빈 칸을 눌러 넣습니다.</li>
           <li>같은 자리를 다시 누르면 <b>뒤에 있는 부재</b>가 골라집니다.</li>
-          <li><span class="ds-dot is-teal"></span> 수납장·테이블처럼 값으로 만든 설계는 청록 점을 끌거나 전체 치수 숫자를 눌러 크기를 바꾸고, 하나씩 고치려면 부재를 눌러 <b>부재로 풀어 고치기</b>.</li></ul>
+          <li><span class="ds-dot is-teal"></span> 수납장·테이블처럼 값으로 만든 설계는 청록 점을 끌거나 전체 치수 숫자를 눌러 크기를 바꾸고, 하나씩 고치려면 부재를 눌러 <b>부재로 풀어 고치기</b>.</li>
+          <li><b>아트월</b>은 정면도에서 바로: <b>구역을 누르면</b> 아래에 마감(도장·웨인스코팅·템바·루바·타일…)·색·치수·나누기가 나오고, 구역 사이의 청록 <b>↔ 점</b>을 끌면 폭이 바뀝니다. <b>니치·TV 자리·선반</b>은 누르고 끌어 옮기고 주황 점으로 크기를 바꿉니다. 아무것도 안 골랐을 때의 <b>＋구역 · ＋니치 · ＋TV · ＋선반 · ＋통로</b>로 넣습니다.</li></ul>
         <h3>4. 입체(3D)에서</h3>
         <ul><li>빈 곳을 끌면 돌아가고, 방향 단추(앞·오른쪽·뒤·왼쪽·위)로 보는 쪽을 정합니다.</li>
           <li>고른 부재를 끌면 바닥을 따라(옆에서 보면 좌우·위아래로) 옮겨지고, 위쪽 <b>↕</b> 점은 높이, 주황 점은 그 면을 늘이고 줄입니다. 점을 그냥 누르면 숫자로 넣습니다.</li></ul>
         <h3>5. 뽑기</h3>
-        <ul><li><b>집계</b>에 부재표(재단 치수·원장 수·재료비), <b>설계도면</b>(PDF)·DXF·CSV. <b>사물로 등록</b>하면 인테리어·조감도 도면에 놓을 수 있습니다.</li></ul>
+        <ul><li><b>집계</b>에 부재표(부품 기호·재단 치수·원장 수·재료비), <b>설계도면</b>(PDF: 도면 · 조립도 · 부재표)·DXF·CSV. <b>사물로 등록</b>하면 인테리어·조감도 도면에 놓을 수 있습니다.</li>
+          <li>재단한 판에 부품 기호를 적어 두고 <b>조립</b> 그림대로 맞추면 됩니다 (벌린 거리는 보기 좋게 잡은 것).</li></ul>
       </div>`,
       actions: [{ id: 'close', label: '닫기', primary: true }],
     });
   }
 
-  /** 보는 그림 바꾸기 (정면·평면·측면·입체·전체) */
+  /** 보는 그림 바꾸기 (정면·평면·측면·입체·전체·조립) */
   function setView(v, doFit = true) {
     if (!DD().VIEWS.includes(v)) return;
+    if (v === 'asm' && ['dbox', 'dbar', 'dled'].includes(App.ui.tool)) App.ui.pickTool('dselect'); // 조립도는 보기만: 그리기 도구는 내려놓음
     App.current.designView = v;
     App.ui.emit('current');
     syncBar();
@@ -2356,7 +2394,7 @@
     if (views) views.addEventListener('click', (e) => {
       const b = e.target.closest('[data-dview]'), B = App.ui.bars;
       if (!b) return;
-      // 접어 둔 휴대폰 화면: 지금 그림 단추 하나만 보임 — 누르면 다섯 탭이 펼쳐지고, 고르면 다시 접힘
+      // 접어 둔 휴대폰 화면: 지금 그림 단추 하나만 보임 — 누르면 여섯 탭이 펼쳐지고, 고르면 다시 접힘
       if (B && B.folded('top') && !B.top && !B.views) { B.set('views', true); return; }
       if (B) B.set('views', false);
       closeShow();
@@ -2435,7 +2473,7 @@
       if (isMode()) {
         formKey = ''; refreshPanes();
         // 그리기 도구(판·막대·LED)는 정면·평면·측면에서 끌어 그림: 입체(3D)에서 고르면 정면도로
-        if (viewNow() === 'iso' && ['dbox', 'dbar', 'dled'].includes(App.ui.tool)) { setView('front'); App.ui.toast('그리기는 정면·평면·측면에서 끌어서 합니다 — 정면도로 바꿨습니다.'); }
+        if (['iso', 'asm'].includes(viewNow()) && ['dbox', 'dbar', 'dled'].includes(App.ui.tool)) { setView('front'); App.ui.toast('그리기는 정면·평면·측면에서 끌어서 합니다 — 정면도로 바꿨습니다.'); }
       }
       renderQuick();
     });
@@ -2464,6 +2502,12 @@
   App.designUI = {
     init, renderProps, renderSummary, newDialog, openModel, open3d, toObject, toEstimate, add, remove, duplicate, explode, setCurrent, deletePart, addPart, setParam, act,
     selected: () => sel,
+    /** 설계 종류의 화면(design-art-ui.js)이 쓰는 도구 */
+    x: {
+      patch, askNumber, calc, fmt, esc, numField, segHtml, segOn, segVal, autoFitted, refitSoon,
+      grid: () => grid(), dragged: (a, b) => dragged(a, b), hitPx: () => hitPx(), openProps: () => openPartFields(),
+      refresh() { formKey = ''; refreshPanes(); }, requick() { quickKey = ''; renderQuick(); }, render: () => render(),
+    },
     // 칸 채우기 · 멀리 떨어진 부재
     cell: () => (cell ? { x: cell.x.slice(), y: cell.y.slice(), z: cell.z.slice(), bound: { ...cell.bound }, front: cell.front } : null),
     cellAt: (x, z) => { const c = cellAt(cur(), x, z); return c ? { x: c.x, y: c.y, z: c.z, bound: c.bound, front: c.front } : null; },

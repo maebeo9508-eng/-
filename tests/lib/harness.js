@@ -5,7 +5,7 @@ const path = require('path');
 const vm = require('vm');
 
 const WWW = path.join(__dirname, '..', '..', 'www');
-const DEFAULT = ['arch', 'ledstrip', 'meshio', 'design', 'design-kit', 'design-arch', 'design-art', 'design-shape', 'design-draw'];
+const DEFAULT = ['arch', 'ledstrip', 'meshio', 'design', 'design-kit', 'design-arch', 'design-art', 'design-shape', 'design-draw', 'design-asm'];
 
 /** www/js의 모듈들을 차례로 실행해 App을 돌려줌. 없는 파일은 건너뜀 (옛 버전과 견줄 때) */
 function load(files = DEFAULT, root = WWW) {

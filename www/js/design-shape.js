@@ -128,9 +128,39 @@
   }
 
   /* ── 의자·벤치·스툴: 벌어지고 가늘어지는 다리, 둥근 좌판, 뒤로 기운 등받이 ── */
-  const SEATS = [['stool', '스툴 (둥근 좌판)'], ['bench', '벤치'], ['chair', '의자 (등받이)']];
+  const SEATS = [['stool', '스툴 (둥근 좌판)'], ['bench', '벤치'], ['chair', '의자 (등받이)'], ['ply', '판재 의자 (옆판을 따낸 프레임)']];
+  /** 판재 의자: 옆판 둘(앞다리·좌판 틀·뒷다리·등받이 기둥을 판 한 장에서 따냄) + 좌판 + 기운 등판 + 받침대.
+      옆에서 본 윤곽 [깊이, 높이] — 앞다리는 조금 벌어지고, 뒷다리는 바닥에서 뒤로 뻗고, 기둥은 위로 가며 뒤로 기울고 가늘어짐 */
+  function plyChair(p) {
+    const W = num(p.W, 450, 300, 1500), Dp = num(p.D, 420, 300, 600), SH = num(p.SH, 450, 300, 650), BH = num(p.BH, 850, SH + 250, 1300), tilt = num(p.tilt, 10, 0, 20);
+    const T = sheet(BOARDS.includes(p.top) ? p.top : 'ply18'), tt = T.t, S = sheet(BOARDS.includes(p.side) ? p.side : 'ply18'), t = S.t, f = finish(p.fin);
+    const lw = num(p.lw, 60, 40, 120), zs = SH - tt, rh = Math.max(60, Math.min(90, SH * 0.16)), zr = zs - rh, rise = BH - zs, kt = Math.tan(tilt * RAD), bs = Math.min(50, Dp * 0.1);
+    const top = Dp + lw + kt * rise, mf = (0.3 * lw + kt * rise) / rise; // 기둥 위 끝의 뒤 자리, 기둥 앞 선의 기울기
+    const P = [[0, 0], [lw, 0], [lw + 10, zr], [Dp - 6, zr], [Dp + bs, 0], [Dp + lw + bs, 0], [Dp + lw, zs], [top, BH], [top - lw * 0.7, BH], [Dp, zs], [0, zs]].map(([u, v]) => [r1(u), r1(v)]);
+    const parts = [], hw = [], wi = W - 2 * t;
+    [0, W - t].forEach((x) => parts.push(paint(polyOn('x', '옆판 (다리·기둥 한 장)', S.id, P, x, t, { pg: true, nt: '앞다리·좌판 틀·뒷다리·등받이 기둥을 한 장으로 따냄' }), f)));
+    parts.push(paint(box('좌판', T.id, 0, 0, zs, W, Dp, tt, { eb: 2 * (W + Dp) }), f));
+    parts.push(box('좌판 받침 (앞·뒤)', S.id, t, r1(lw * 0.5), zr, wi, t, rh), box('좌판 받침 (앞·뒤)', S.id, t, r1(Dp - t - 12), zr, wi, t, rh));
+    if (p.stretcher !== false) { // 아래 가로대: 두 뒷다리 사이 (그 높이에서 뒷다리 폭의 가운데 — 옆판에 닿는 자리여야 함)
+      const zl = Math.min(150, zr * 0.4), zm = zl + 30, yin = Dp + bs - ((bs + 6) * zm) / zr, yout = Dp + lw + bs - (bs * zm) / zs;
+      parts.push(box('가로대 (아래)', S.id, t, r1((yin + yout) / 2 - t / 2), r1(zl), wi, t, 60));
+    }
+    // 등판: 두 기둥 사이에 끼우고 기둥의 가운데 선을 따라 기울임
+    const bh = Math.min(240, rise * 0.5), zc = BH - bh / 2 - 30, ang = Math.atan((mf + kt) / 2) / RAD, yc = Dp + lw / 2 + ((mf + kt) / 2) * (zc - zs);
+    parts.push(paint({ ...box('등판', S.id, t, r1(yc - t / 2), r1(zc - bh / 2), wi, t, r1(bh), { eb: 2 * (wi + bh) }), ...(ang > 0.05 ? { ra: 'x', rd: r1(-ang) } : {}) }, f));
+    addHw(hw, '목심 (다보) 8×30', 14);
+    addHw(hw, '목공 피스 (받침·등판)', 12);
+    addHw(hw, '다리 굽 (펠트)', 4);
+    const out = settle(parts), bb = D.bounds(out);
+    return {
+      parts: out, hw, cam: -0.6, chain: { x: [0, r1(bb.max[0])], y: [0, r1(bb.max[1])], z: uniq([0, SH, r1(bb.max[2])]) },
+      spec: [`옆판: ${f.color ? `${S.name} · ${f.name}` : S.name}`, `좌판: ${T.name}`],
+      info: [['좌판 높이', `${r1(SH)} mm`, `좌판 ${r1(W)} × ${r1(Dp)} · ${tt}T`], ['옆판', `${r1(Math.max(top, Dp + lw + bs))} × ${r1(BH)} mm`, `${S.name} 2장 · 윤곽대로 따냄 (다리 폭 ${r1(lw)})`], ['등받이', `${r1(BH)} mm`, `바닥에서 위 끝 · 뒤로 ${r1(ang)}° 기움`]],
+    };
+  }
   function seat(p) {
     const type = SEATS.some((x) => x[0] === p.type) ? p.type : 'stool';
+    if (type === 'ply') return plyChair(p);
     const W = num(p.W, type === 'bench' ? 1200 : type === 'chair' ? 450 : 340, 250, 2400), Dp = type === 'stool' && p.round !== false ? W : num(p.D, type === 'bench' ? 350 : 420, 200, 700);
     const SH = num(p.SH, 450, 250, 800), T = sheet(BOARDS.includes(p.top) ? p.top : 'gls24'), tt = T.t, Lg = bar(LEGS.includes(p.leg) ? p.leg : 'wood45');
     const splay = num(p.splay, 8, 0, 25), tp = num(p.taper, 70, 30, 100) / 100, n3 = type === 'stool' && int(p.legsN, 4, 3, 4) === 3;
@@ -212,16 +242,19 @@
     presets: [
       ['둥근 스툴 (다리 4개)', {}], ['둥근 스툴 (다리 3개)', { legsN: 3, W: 320, splay: 12 }], ['바 스툴 650', { SH: 650, W: 320, splay: 7, taper: 60 }],
       ['벤치 1200', { type: 'bench', W: 1200, D: 350, SH: 430, splay: 10, leg: 'wood45' }], ['의자 (기운 등받이)', { type: 'chair', W: 450, D: 420, SH: 450, BH: 850, splay: 6, tilt: 12 }],
+      ['판재 의자 (옆판 프레임)', { type: 'ply', W: 450, D: 420, SH: 450, BH: 850, tilt: 10, top: 'ply18', side: 'ply18', lw: 60 }],
+      ['판재 벤치 1100 (등받이)', { type: 'ply', W: 1100, D: 400, SH: 440, BH: 820, tilt: 12, top: 'gls24', side: 'gls24', lw: 70 }],
     ],
     fields: [
       { k: 'type', label: '종류', type: 'select', options: SEATS, rebuild: true },
       { k: 'W', label: '좌판 폭 (스툴은 지름)', unit: 'mm' }, { k: 'D', label: '좌판 깊이', unit: 'mm', when: (q) => q.type !== 'stool' || q.round === false }, { k: 'SH', label: '좌판 높이', unit: 'mm' },
-      { k: 'BH', label: '등받이 위 끝 높이', unit: 'mm', when: (q) => q.type === 'chair' }, { k: 'tilt', label: '등받이 기울기', unit: '°', when: (q) => q.type === 'chair' },
-      { k: 'top', label: '좌판', type: 'select', options: boardOpts() }, { k: 'leg', label: '다리', type: 'select', options: legOpts() },
-      { k: 'splay', label: '다리 벌어짐', unit: '°' }, { k: 'taper', label: '다리 끝 굵기', unit: '%' },
+      { k: 'BH', label: '등받이 위 끝 높이', unit: 'mm', when: (q) => q.type === 'chair' || q.type === 'ply' }, { k: 'tilt', label: '등받이 기울기', unit: '°', when: (q) => q.type === 'chair' || q.type === 'ply' },
+      { k: 'top', label: '좌판', type: 'select', options: boardOpts() }, { k: 'leg', label: '다리', type: 'select', options: legOpts(), when: (q) => q.type !== 'ply' },
+      { k: 'side', label: '옆판', type: 'select', options: boardOpts(), when: (q) => q.type === 'ply' }, { k: 'lw', label: '다리 폭 (옆판)', unit: 'mm', when: (q) => q.type === 'ply' },
+      { k: 'splay', label: '다리 벌어짐', unit: '°', when: (q) => q.type !== 'ply' }, { k: 'taper', label: '다리 끝 굵기', unit: '%', when: (q) => q.type !== 'ply' },
       { k: 'legsN', label: '다리 수', type: 'select', options: [[4, '4개'], [3, '3개']], num: true, when: (q) => q.type === 'stool' }, FIN,
       { k: 'stretcher', label: '가로대 (발 받침)', type: 'check' },
     ],
   };
-  D.shape = { slant, settle, legs, treeshelf, hexshelf, ladder, seat, BOARDS, LEGS };
+  D.shape = { slant, settle, legs, treeshelf, hexshelf, ladder, seat, plyChair, BOARDS, LEGS };
 })();

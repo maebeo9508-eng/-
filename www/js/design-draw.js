@@ -11,8 +11,9 @@
   const ISO_K = 0.72, C30 = 0.866;
   const INK = '#2b3138', DIM = '#1c7ed6', MUTE = '#6b7680';
   const D = () => App.design;
-  /** 설계 화면에서 지금 크게 보는 그림: 'front'(정면, 처음) · 'top' · 'side' · 'iso' · 'all'(네 그림 한 장) */
-  const VIEWS = ['front', 'top', 'side', 'iso', 'all'];
+  /** 설계 화면에서 지금 크게 보는 그림: 'front'(정면, 처음) · 'top' · 'side' · 'iso' · 'all'(네 그림 한 장) · 'asm'(조립도: 벌려 놓은 그림 + 부품 기호) */
+  const VIEWS = ['front', 'top', 'side', 'iso', 'all', 'asm'];
+  const FLAT = (v) => v === 'iso' || v === 'asm'; // 치수선이 붙지 않는 그림 (둘레 자리를 적게)
   const viewNow = () => { const v = App.current && App.current.designView; return VIEWS.includes(v) ? v : 'front'; };
   const ORTHO = ['front', 'top', 'side'];
   const fmt = (v) => { const r = Math.round(v * 10) / 10; return (Math.abs(r - Math.round(r)) < 0.05 ? Math.round(r) : r).toLocaleString('ko-KR'); };
@@ -33,6 +34,8 @@
       side: { x: s.w + G, y: -s.h, w: s.d, h: s.h, name: '우측면도' },
       iso: { x: s.w + G, y: -s.h - G - isoH, w: isoW, h: isoH, name: '입체도' },
     };
+    // 조립도 자리: 볼 때만 셈 (벌린 그림 + 부품표). 네 그림을 도는 곳에는 끼지 않음
+    Object.defineProperty(views, 'asm', { configurable: true, enumerable: false, get() { const R = App.designAsm && B.parts.length ? App.designAsm.rect(el) : null; return R ? { x: R.x, y: R.y, w: R.w, h: R.h, name: '조립도' } : { ...views.iso, name: '조립도' }; } });
     const maxX = Math.max(views.side.x + views.side.w, views.iso.x + views.iso.w), minY = Math.min(views.top.y, views.iso.y);
     const pad = G * 0.95;
     const lift = B.min && B.min[2] > 1 ? B.min[2] : 0; // 바닥에서 떠 있는 높이 (벽에 붙이는 틀 따위): 바닥선·아래 치수가 그만큼 내려감
@@ -332,7 +335,9 @@
   function modelLayout(el) {
     const m = el.objId && App.library ? App.library.byId(el.objId) : null;
     const size = m ? { w: m.w, d: m.d, h: Math.max(1, m.h) } : { w: 1000, d: 1000, h: 1000 };
-    return layout({ ...el, kind: 'free', p: {}, parts: [{ s: 'box', n: '모델', m: 'ply18', x: 0, y: 0, z: 0, w: size.w, d: size.d, h: size.h }] });
+    const L = layout({ ...el, kind: 'free', p: {}, parts: [{ s: 'box', n: '모델', m: 'ply18', x: 0, y: 0, z: 0, w: size.w, d: size.d, h: size.h }] });
+    Object.defineProperty(L.views, 'asm', { configurable: true, enumerable: false, value: { ...L.views.iso, name: '입체도' } }); // 내려받은 모델은 벌릴 부재가 없음: 조립 그림 자리에 입체도
+    return L;
   }
 
   /** 종이 한 장을 그림. ctx에는 종이 좌표(mm) 변환이 걸려 있어야 함.
@@ -341,9 +346,16 @@
     const px = o.px || 1, model = el.kind === 'model';
     const L = model ? modelLayout(el) : layout(el);
     const V = L.views, s = L.s, base = model ? 0 : L.lift;
-    const view = VIEWS.includes(o.view) ? o.view : 'all', on = (k) => view === 'all' || view === k;
+    const asm = o.view === 'asm';
+    const view = asm ? (model ? 'iso' : 'asm') : VIEWS.includes(o.view) ? o.view : 'all', on = (k) => view === 'all' || view === k;
     ctx.lineJoin = 'round';
     ctx.lineCap = 'butt';
+    if (view === 'asm') { // 조립도: 벌려 놓은 입체 그림 + 부품 기호 + 부품표 (design-asm)
+      L.overall = [];
+      if (!L.B.parts.length) { ctx.fillStyle = MUTE; ctx.font = `600 ${14 * px}px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText('부재가 없습니다 — ‘판’·‘막대’ 도구로 그리거나 속성에서 값을 넣으세요', 0, -40 * px); return L; }
+      if (App.designAsm) App.designAsm.draw(ctx, el, { px });
+      return L;
+    }
     const caption = (v, extra = '') => {
       ctx.fillStyle = MUTE; ctx.font = `600 ${11 * px}px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
       // 정면·측면은 바닥선과 아래 치수 밑에, 평면도만 볼 때는 아래 치수(폭) 밑에
@@ -549,7 +561,7 @@
     }
     // 제목: 이름과 전체 크기 — 가장 위에 있는 그림보다 화면 픽셀로 일정하게 위에 (작게 봐도 그림과 겹치지 않게)
     const one = view !== 'all', vx = one ? L.views[view].x : 0, compact = compactOf(plan);
-    const tx = vx - (view === 'iso' ? 18 : EDGE.l - 6) * px, right = plan.view.worldRect(plan.width, plan.height).maxX - ((plan.insets && plan.insets.right) || 0) * px;
+    const tx = vx - (FLAT(view) ? 18 : EDGE.l - 6) * px, right = plan.view.worldRect(plan.width, plan.height).maxX - ((plan.insets && plan.insets.right) || 0) * px;
     const drawTop = one ? L.views[view].y : Math.min(L.views.top.y, L.views.iso.y);
     const P = previewRect(plan);
     const sizeFull = `폭 ${fmt(L.s.w)} × 깊이 ${fmt(L.s.d)} × 높이 ${fmt(L.s.h)} mm`, sizeShort = `${fmt(L.s.w)} × ${fmt(L.s.d)} × ${fmt(L.s.h)} mm`;
@@ -578,7 +590,7 @@
     if (P) room = Math.min(room, P.left - plan.view.toScreen(tx, 0).x - 12);
     const specs = specLines(L, Math.max(160, room));
     // 그림 하나를 볼 때는 고른 부재의 치수가 그림 위에 붙으므로 제목을 그만큼 더 위로
-    const top = drawTop - (one && view !== 'iso' ? PART_GAP : 0) * px, th = TITLE_H + 17 * specs.length;
+    const top = drawTop - (one && !FLAT(view) ? PART_GAP : 0) * px, th = TITLE_H + 17 * specs.length;
     ctx.fillStyle = plan.colors.fg || INK; ctx.font = `700 ${15 * px}px ${FONT}`; ctx.textBaseline = 'top';
     ctx.fillText(el.name || '설계', tx, top - th * px);
     ctx.fillStyle = MUTE; ctx.font = `500 ${11.5 * px}px ${FONT}`;
@@ -631,8 +643,8 @@
   const padOf = (plan) => (compactOf(plan) ? 8 : Math.min(48, Math.min(plan.width, plan.height) * 0.08));
   /** 그림 둘레에 둘 자리 (화면 픽셀): { l, r, t, b }. nSpec: 마감사양 줄 수 (넓은 화면만) */
   function edgesOf(plan, view, nSpec = 0, lifted = false) {
-    const c = compactOf(plan), one = view !== 'all', ortho = one && view !== 'iso';
-    if (view === 'iso') return { l: 24, r: 24, t: c ? BAND : EDGE.t + 17 * nSpec, b: 44 };
+    const c = compactOf(plan), one = view !== 'all', ortho = one && !FLAT(view);
+    if (FLAT(view)) return { l: 24, r: 24, t: c ? BAND : EDGE.t + 17 * nSpec, b: view === 'asm' ? 24 : 44 };
     const E = {
       l: EDGE.l,
       r: ortho ? (c ? 46 : EDGE.r + 30) : EDGE.r,                     // 고른 부재의 세로 치수가 오른쪽에 붙음
@@ -666,7 +678,7 @@
       near: 부재 밖이어도 이만큼(mm) 안이면 가장 가까운 부재 (얇은 판·막대를 손가락으로).
       돌려주는 값: { view, part, at: [a, b](그 그림의 두 축 값, 부재 좌표; 입체도는 null) } 또는 { view, part: null, at } 또는 null */
   function hit(el, pt, pad = 0, only = viewNow(), near = 0) {
-    if (!el || el.kind === 'model') return null;
+    if (!el || el.kind === 'model' || only === 'asm') return null; // 조립도는 보기만 (부재는 다른 그림에서 고름)
     const L = layout(el), V = L.views, m = L.min;
     const vis = App.current && App.current.designDoors === false ? (q) => !q.door : null;
     const inside = (v) => pt.x >= v.x - pad && pt.x <= v.x + v.w + pad && pt.y >= v.y - pad && pt.y <= v.y + v.h + pad;
@@ -686,7 +698,7 @@
   }
   /** 점 아래에 겹쳐 있는 부재들 (앞에 있는 것부터) — 같은 자리를 다시 눌러 뒤 부재를 고를 때 */
   function hitAll(el, pt, only = viewNow(), near = 0) {
-    if (!el || el.kind === 'model') return [];
+    if (!el || el.kind === 'model' || only === 'asm') return [];
     const L = layout(el), V = L.views;
     const vis = App.current && App.current.designDoors === false ? (q) => !q.door : null;
     const inside = (v) => pt.x >= v.x - near && pt.x <= v.x + v.w + near && pt.y >= v.y - near && pt.y <= v.y + v.h + near;
@@ -735,7 +747,7 @@
     // 넓은 화면은 제목 옆(제목 줄 높이만큼)에는 그냥 두고, 비슷하면 아래로 내림
     if (P) {
       const pw = Math.max(0, plan.width - (i.right || 0) - pad - P.left + 8);
-      const freeAbove = compact ? 0 : E.t - (view !== 'all' && view !== 'iso' ? PART_GAP : 0); // 제목만 있는 높이 (고른 부재 치수 자리는 빼고)
+      const freeAbove = compact ? 0 : E.t - (view !== 'all' && !FLAT(view) ? PART_GAP : 0); // 제목만 있는 높이 (고른 부재 치수 자리는 빼고)
       const ph = Math.max(0, P.bottom + 8 - ((i.top || 0) + pad) - freeAbove);
       if (pw > 0 && ph > 0) { const kR = kOf(pw, 0), kT = kOf(0, ph); if (kT > 0 && kT >= kR * (compact ? 1 : 0.85)) { k = kT; dh = ph; } else { k = kR; dw = pw; } }
       // 비키면 도면이 너무 작아질 때(크게 키운 미리보기 따위)는 비키지 않고 미리보기가 잠깐 위에 떠 있게

@@ -442,9 +442,58 @@
     return { parts: moved, hw, info, cam: -0.6, chain: { x: [0, r1(bm.max[0])], y: [0, r1(bm.max[1])], z: [0, r1(lh), r1(H)] } };
   }
 
+  /** 테이블·책상: 상판·다리 모양에 따라 tablePlain·tableX가 만들고, 서랍·아래 선반을 골랐으면 tableExtras가 더함 */
   function table(p) {
     const shape = TABLE_TOPS.some((x) => x[0] === p.shape) ? p.shape : 'rect', legs = TABLE_LEGS.some((x) => x[0] === p.legs) ? p.legs : 'straight';
-    if (shape !== 'rect' || legs !== 'straight') return tableX(p, shape, legs);
+    const nd = int(p.drawers, 0, 0, 4), low = !!p.shelf2;
+    const extra = (nd > 0 || low) && tableCanExtra({ shape, legs }); // 서랍·아래 선반: 네모(둥근 모서리) 상판 + 곧게 선 다리(곧은·테이퍼)일 때
+    const q = extra ? { ...p, ...(nd > 0 ? { apron: false } : {}), ...(low ? { stretcher: false } : {}) } : p; // 서랍 틀이 위 가로대를, 선반이 아래 가로대를 대신함
+    const made = shape !== 'rect' || legs !== 'straight' ? tableX(q, shape, legs) : tablePlain(q);
+    return extra && made.parts.length >= 5 ? tableExtras(p, made, legs, nd, low) : made;
+  }
+  const tableCanExtra = (q) => (!q.shape || q.shape === 'rect' || q.shape === 'rr') && (!q.legs || q.legs === 'straight' || q.legs === 'taper');
+  /** 서랍(상판 밑 서랍 틀: 옆·뒤 에이프런 판 + 앞 가로대 + 칸막이)과 아래 선반(다리 자리를 따낸 판)을 더함 */
+  function tableExtras(p, made, legs, nd, low) {
+    const W = num(p.W, 1200, 300, 4000), D = num(p.D, 600, 300, 2000), H = num(p.H, 720, 200, 1500);
+    const T = sheet(p.top), L = bar(p.leg), inset = num(p.inset, 30, 0, 300), lh = H - T.t, S = sheet('ply18'), t = S.t;
+    const x0 = inset, x1 = W - inset - L.sw, y0 = inset, y1 = D - inset - L.sh, xi = x0 + L.sw, wi = x1 - xi; // 다리 자리 (tablePlain·tableX와 같음), 다리 사이
+    const tp = legs === 'taper' ? num(p.taper, 60, 30, 100) / 100 : 1, sc = (z) => tp + ((1 - tp) * z) / lh; // 높이 z에서 다리 굵기의 비율 (테이퍼: 바닥 쪽이 가늚)
+    const parts = made.parts.slice(), hw = (made.hw || []).map((h) => ({ ...h })), info = (made.info || []).slice(), spec = (made.spec || []).slice();
+    let zLow = lh; // 서랍 틀의 아랫면 (선반은 그 아래에)
+    if (nd > 0) {
+      const dh = num(p.drawerH, 140, 80, 300), ah = dh + t + 4, za = lh - ah, ya = y0 + L.sh, la = y1 - ya, yb = y1 + (L.sh - t) / 2, Dc = yb - (y0 + t);
+      const bw = (wi - t * (nd - 1)) / nd, fD = finish(p.doorc);
+      if (bw < 180 || Dc < 220 || za < 100) info.push(['서랍', '자리가 좁음', '폭·깊이·높이를 키우거나 서랍 수·앞판 높이를 줄이세요']);
+      else {
+        zLow = za;
+        parts.push(box('옆 에이프런 (서랍 틀)', S.id, xi - t, ya, za, t, la, ah), box('옆 에이프런 (서랍 틀)', S.id, x1, ya, za, t, la, ah));
+        parts.push(box('뒤 에이프런 (서랍 틀)', S.id, xi, yb, za, wi, t, ah), box('앞 가로대 (서랍 밑)', S.id, xi, y0, za, wi, Math.min(70, Math.max(45, L.sh + 15)), t, { eb: wi }));
+        for (let i = 0; i < nd; i++) {
+          const bx = xi + i * (bw + t);
+          if (i) parts.push(box('서랍 칸막이', S.id, bx - t, y0 + t + 2, za + t, t, Dc - 2, ah - t, { eb: ah - t }));
+          parts.push(...drawerParts({ S, fDoor: fD, xi: bx, wi: bw, yb: y0 + t, Dc, z: za + t + 2, h: dh, fx: bx + 1.5, fw: bw - 3, fy: y0, hw }));
+        }
+        addHw(hw, '서랍 틀 고정 철물 (포켓 나사·꺾쇠)', 8 + (nd - 1) * 2);
+        info.push(['서랍', `${nd}개`, `앞판 ${r1(bw - 3)} × ${r1(dh)} mm · 레일 ${slideFor(Dc)} mm · 서랍 틀 높이 ${r1(ah)} mm`]);
+        if (fD.color) spec.push(`서랍 앞판: ${fD.name}`);
+        withHandles(parts, hw, p);
+      }
+    }
+    if (low) { // 아래 선반: 네 모서리를 다리 굵기만큼 따내고 다리 사이에 끼움 (테이퍼 다리는 그 높이의 굵기로)
+      const zs = num(p.shelfZ, Math.round(Math.max(100, Math.min(250, lh * 0.28))), 60, Math.max(60, zLow - 150)), s = sc(zs + T.t / 2), hx = (L.sw * s) / 2, hy = (L.sh * s) / 2;
+      const xl = x0 + L.sw / 2, xr = x1 + L.sw / 2, yf = y0 + L.sh / 2, yk = y1 + L.sh / 2; // 다리 가운데
+      if (zLow - zs < 120 || xr - xl < 4 * hx || yk - yf < 4 * hy) info.push(['아래 선반', '자리가 좁음', '높이를 키우거나 선반 높이를 낮추세요']);
+      else {
+        const P = [[xl + hx, yf - hy], [xr - hx, yf - hy], [xr - hx, yf + hy], [xr + hx, yf + hy], [xr + hx, yk - hy], [xr - hx, yk - hy], [xr - hx, yk + hy], [xl + hx, yk + hy], [xl + hx, yk - hy], [xl - hx, yk - hy], [xl - hx, yf + hy], [xl + hx, yf + hy]].map(([u, v]) => [r1(u), r1(v)]);
+        parts.push(polyOn('z', '아래 선반 (모서리 따냄)', T.id, P, zs, T.t, { pg: true, nt: `네 모서리를 ${r1(2 * hx)} × ${r1(2 * hy)} 따냄` }));
+        addHw(hw, '선반 고정 꺾쇠 (다리마다)', 4);
+        info.push(['아래 선반', `바닥에서 ${r1(zs)} mm`, `${T.name} · 다리 자리를 따내고 끼움`]);
+      }
+    }
+    const chain = made.chain ? { ...made.chain, z: [...new Set([0, ...(low && parts.some((q) => /^아래 선반/.test(q.n)) ? [r1(parts.find((q) => /^아래 선반/.test(q.n)).z)] : []), ...(zLow < lh ? [r1(zLow)] : []), r1(lh), r1(H)])].sort((a, c) => a - c) } : undefined;
+    return { ...made, parts, hw, info, ...(spec.length ? { spec } : {}), ...(chain ? { chain } : {}) };
+  }
+  function tablePlain(p) {
     const W = num(p.W, 1200, 300, 4000), D = num(p.D, 600, 300, 2000), H = num(p.H, 720, 200, 1500);
     const T = sheet(p.top), tt = T.t, L = bar(p.leg), inset = num(p.inset, 30, 0, 300);
     const parts = [box('상판', T.id, 0, 0, H - tt, W, D, tt)];
@@ -684,6 +733,9 @@
         ['육각 테이블 1200', { W: 1200, D: 1040, H: 730, shape: 'hex', legs: 'splay', splay: 8, taper: 65, leg: 'wood45', top: 'gls24' }],
         ['X자 다리 식탁 1800', { W: 1800, D: 850, H: 750, legs: 'x', leg: 'wood60', top: 'gls30', inset: 180 }],
         ['사이드 테이블 500 (테이퍼 다리)', { W: 500, D: 400, H: 550, legs: 'taper', taper: 55, leg: 'wood45', top: 'gls18', inset: 20 }],
+        ['서랍 책상 1200 (서랍 2)', { W: 1200, D: 600, H: 740, leg: 'wood45', top: 'gls24', inset: 25, drawers: 2, drawerH: 120 }],
+        ['협탁 450 (서랍 1 + 아래 선반)', { W: 450, D: 400, H: 550, legs: 'taper', taper: 60, leg: 'wood45', top: 'gls18', inset: 15, drawers: 1, drawerH: 140, shelf2: true }],
+        ['콘솔 1000 (서랍 2 + 아래 선반)', { W: 1000, D: 350, H: 800, legs: 'taper', taper: 65, leg: 'wood45', top: 'gls18', inset: 20, drawers: 2, drawerH: 110, shelf2: true, shelfZ: 180 }],
       ],
       fields: [
         { k: 'W', label: '폭', unit: 'mm' }, { k: 'D', label: '깊이', unit: 'mm' }, { k: 'H', label: '높이', unit: 'mm' },
@@ -691,8 +743,11 @@
         { k: 'shape', label: '상판 모양', type: 'select', options: TABLE_TOPS, rebuild: true }, { k: 'legs', label: '다리 모양', type: 'select', options: TABLE_LEGS, rebuild: true },
         { k: 'rr', label: '모서리 반지름', unit: 'mm', when: (q) => q.shape === 'rr' },
         { k: 'splay', label: '다리 벌어짐', unit: '°', when: (q) => q.legs === 'splay' }, { k: 'taper', label: '다리 끝 굵기', unit: '%', when: (q) => q.legs === 'taper' || q.legs === 'splay' },
-        { k: 'apron', label: '위 가로대 (상판 밑 틀)', type: 'check', when: (q) => q.legs !== 'x' && q.legs !== 'cross' },
-        { k: 'stretcher', label: '아래 가로대', type: 'check', when: (q) => (!q.shape || q.shape === 'rect') && (!q.legs || q.legs === 'straight') },
+        { k: 'drawers', label: '서랍 (상판 밑)', unit: '개', int: true, when: (q) => tableCanExtra(q) }, { k: 'drawerH', label: '서랍 앞판 높이', unit: 'mm', when: (q) => tableCanExtra(q) && q.drawers > 0 },
+        { k: 'doorc', label: '서랍 앞판 색', type: 'finish', when: (q) => tableCanExtra(q) && q.drawers > 0 }, { k: 'handle', label: '손잡이 (서랍)', type: 'select', options: HANDLES, when: (q) => tableCanExtra(q) && q.drawers > 0 },
+        { k: 'shelf2', label: '아래 선반 (다리 사이)', type: 'check', when: (q) => tableCanExtra(q) }, { k: 'shelfZ', label: '선반 높이 (바닥에서)', unit: 'mm', optional: true, when: (q) => tableCanExtra(q) && !!q.shelf2 },
+        { k: 'apron', label: '위 가로대 (상판 밑 틀)', type: 'check', when: (q) => q.legs !== 'x' && q.legs !== 'cross' && !(tableCanExtra(q) && q.drawers > 0) },
+        { k: 'stretcher', label: '아래 가로대', type: 'check', when: (q) => (!q.shape || q.shape === 'rect') && (!q.legs || q.legs === 'straight') && !q.shelf2 },
       ],
     },
     shelf: {
@@ -937,12 +992,15 @@
     });
     return sheets.map((s) => ({ rects: s.rects }));
   }
+  /** 부품 기호: 0 → A, 25 → Z, 26 → AA … */
+  const tagName = (i) => { let t = '', n = i + 1; while (n > 0) { t = String.fromCharCode(65 + ((n - 1) % 26)) + t; n = Math.floor((n - 1) / 26); } return t; };
   /** 부재표 비고에 적을 글: 직접 적은 글(nt), 없으면 기울인 판의 각도 */
   const noteOf = (q) => q.nt || (tilted(q) ? `기울여 붙임 ${r1(Math.abs(q.rd))}°` : '');
   /** 재단표: 판재(자재·마감 색·크기별), 막대(자재·길이별), 상판, 전광판, 마감재, 철물, 엣지 길이, 무게 */
   function bom(el) {
     const B = build(el);
     const panels = new Map(), bars = new Map(), tops = new Map(), lites = [];
+    const rowOf = new Map(); // 부재 → 부재표의 줄 (조립도의 부품 기호를 붙일 때)
     let leds = 0, edge = 0, topKg = 0;
     B.parts.forEach((q) => {
       if (q.role === 'led') { leds++; return; }
@@ -957,12 +1015,12 @@
         const cur = panels.get(key) || { m: S.id, g: `${S.id}|${fin}`, mat: fin ? `${S.name} · ${fin}` : S.name, fin, n: q.n, l: dims[0], w: dims[1], t: dims[2], q: 0, eb: 0, cut, ...(nt ? { nt } : {}) };
         cur.q++;
         cur.eb += q.eb || 0;
-        panels.set(key, cur);
+        panels.set(key, cur); rowOf.set(q, cur);
       } else if (q.role === 'slab') {
         const dims = [q.w, q.d, q.h].sort((a, b) => b - a), key = `${q.n}|${q.mn || ''}|${dims[0]}|${dims[1]}|${dims[2]}`;
         const cur = tops.get(key) || { n: q.n, mat: q.mn || '상판', l: dims[0], w: dims[1], t: dims[2], q: 0 };
         cur.q++;
-        tops.set(key, cur);
+        tops.set(key, cur); rowOf.set(q, cur);
         topKg += ((q.w * q.d * q.h) / 1e9) * (q.dens || 1700);
       } else if (q.role === 'bar') {
         const M = bar(q.m), len = r1(lenOf(q)), tp = taperOf(q), nt = noteOf(q), key = `${M.id}|${len}|${q.n}|${q.s === 'bar' ? 'x' : ''}|${tp}|${nt}`;
@@ -970,12 +1028,14 @@
         const slant = q.s === 'bar' && (tp === 1 || [0, 1, 2].filter((k) => Math.abs(q.a[k] - q.b[k]) > 0.5).length > 1);
         const cur = bars.get(key) || { m: M.id, mat: M.name, n: q.n, len, q: 0, slant, ...(tp < 1 ? { taper: tp } : {}), ...(nt ? { nt } : {}) };
         cur.q++;
-        bars.set(key, cur);
+        bars.set(key, cur); rowOf.set(q, cur);
       }
     });
     const panelRows = [...panels.values()].sort((a, b) => a.mat.localeCompare(b.mat, 'ko') || b.l * b.w - a.l * a.w);
     const barRows = [...bars.values()].sort((a, b) => a.mat.localeCompare(b.mat, 'ko') || b.len - a.len);
     const topRows = [...tops.values()].sort((a, b) => b.l - a.l);
+    // 부품 기호: 부재표 줄마다 A, B, C… (판재 → 각재·파이프 → 상판 차례). 조립도의 풍선과 같은 글자
+    [...panelRows, ...barRows, ...topRows].forEach((r, i) => { r.tag = tagName(i); });
     const sheets = [], stocks = [];
     [...new Set(panelRows.map((r) => r.g))].forEach((g) => {
       const rows = panelRows.filter((r) => r.g === g), S = sheet(rows[0].m);
@@ -1002,7 +1062,10 @@
     }
     // 마감재(타일·살·몰딩·도장 넓이 따위): 설계 종류가 세어 준 수량 그대로 [{ n, q, u, note, trade }]
     const fin = (B.fin || []).filter((x) => x && x.q > 0).map((x) => ({ n: String(x.n), q: Math.round(x.q * 100) / 100, u: x.u || '개', note: x.note || '', trade: x.trade || '' }));
-    return { panels: panelRows, bars: barRows, tops: topRows, sheets, stocks, leds, led: B.led || null, lite, fin, hw: B.hw || [], edge: edgeM, kg: r1(kg), size: B.size, spec: B.spec || [] };
+    const res = { panels: panelRows, bars: barRows, tops: topRows, sheets, stocks, leds, led: B.led || null, lite, fin, hw: B.hw || [], edge: edgeM, kg: r1(kg), size: B.size, spec: B.spec || [] };
+    // tags[i]: build(el).parts[i]의 부품 기호 ('' = 부재표에 없는 것: LED·손잡이 따위). 값만 쓰는 곳(JSON)에는 나오지 않게
+    Object.defineProperty(res, 'tags', { value: B.parts.map((q) => (rowOf.get(q) || {}).tag || ''), enumerable: false });
+    return res;
   }
   /** 재료비: 이 기기에 적어 둔 단가(원장 한 장·원자재 한 본·엣지 1m·철물 하나)로. 돌려주는 값: { lines: [{ key, name, qty, unit, price, amount }], total, priced } */
   const PRICE_KEY = 'hjdm.dprices';
@@ -1036,12 +1099,12 @@
   const barNote = (r) => [r.slant ? '비스듬히 (끝을 각도에 맞춰 자름)' : '', r.taper ? `끝을 가늘게 (테이퍼 ${Math.round(r.taper * 100)}%)` : '', r.nt || ''].filter(Boolean).join(' · ');
   /** 재단표를 표(CSV·PDF용 줄)로 */
   function bomRows(el) {
-    const b = bom(el), rows = [['구분', '자재', '이름', '길이(mm)', '폭(mm)', '두께(mm)', '수량', '비고']];
-    b.panels.forEach((r) => rows.push(['판재', r.mat, r.n, r.l, r.w, r.t, r.q, [panelNote(r) || (r.eb ? `엣지 ${Math.round(r.eb / r.q)}mm씩` : ''), r.nt || ''].filter(Boolean).join(' · ')]));
+    const b = bom(el), rows = [['구분', '자재', '이름', '길이(mm)', '폭(mm)', '두께(mm)', '수량', '비고', '기호']]; // 기호: 조립도의 풍선 글자 (끝 열 — 앞 열 차례는 그대로)
+    b.panels.forEach((r) => rows.push(['판재', r.mat, r.n, r.l, r.w, r.t, r.q, [panelNote(r) || (r.eb ? `엣지 ${Math.round(r.eb / r.q)}mm씩` : ''), r.nt || ''].filter(Boolean).join(' · '), r.tag]));
     b.sheets.forEach((s) => rows.push(['판재 합계', s.mat, `원장 ${s.sh}×${s.sw}`, '', '', '', s.count, `넓이 ${s.area}㎡ · 약 ${s.kg}kg · 톱날 ${KERF}mm 어림`]));
-    b.bars.forEach((r) => rows.push(['각재·파이프', r.mat, r.n, r.len, '', '', r.q, barNote(r)]));
+    b.bars.forEach((r) => rows.push(['각재·파이프', r.mat, r.n, r.len, '', '', r.q, barNote(r), r.tag]));
     b.stocks.forEach((s) => rows.push(['각재·파이프 합계', s.mat, `원자재 ${s.stock / 1000}m`, s.total, '', '', s.count, `자투리 ${s.waste}mm · 약 ${s.kg}kg${s.joined ? ` · 원자재보다 긴 것 ${s.joined}개 (이어야 함)` : ''}`]));
-    b.tops.forEach((t) => rows.push(['상판', t.mat, t.n, t.l, t.w, t.t, t.q, '']));
+    b.tops.forEach((t) => rows.push(['상판', t.mat, t.n, t.l, t.w, t.t, t.q, '', t.tag]));
     if (b.edge) rows.push(['엣지 밴딩', '', '보이는 마구리', Math.round(b.edge * 1000), '', '', '', `약 ${b.edge}m (여유 10% 더함)`]);
     if (b.led) rows.push(['전광판', 'LED 캐비닛', `${b.led.cab.name} mm`, b.led.cab.w, b.led.cab.h, b.led.cab.depth, b.led.count, `${b.led.cols}×${b.led.rows} · 약 ${Math.round(b.led.kgScreen)}kg · 최대 ${r1(b.led.maxW / 1000)}kW`]);
     b.fin.forEach((x) => rows.push(['마감재', '', x.n, x.u === 'm' ? Math.round(x.q * 1000) : '', '', '', x.u === 'm' || x.u === '㎡' ? '' : x.q, [`${x.q}${x.u}`, x.note].filter(Boolean).join(' · ')]));
@@ -1050,7 +1113,7 @@
     if (b.lite) rows.push(['LED 조명 합계', '', b.lite.text, '', '', '', '', '어림 — 고른 제품의 사양서로 확인']);
     if (b.spec.length) rows.push(['마감사양', '', b.spec.join(' / '), '', '', '', '', '']);
     rows.push(['무게 합계', '', '', '', '', '', '', `약 ${b.kg}kg (철물 빼고)`]);
-    return rows;
+    return rows.map((r) => (r.length < 9 ? [...r, ''] : r));
   }
 
   /* ── 3D 모형용 상자들 (위 +y, 앞 +z로 바꿈) ── */
@@ -1144,7 +1207,7 @@
     sheet, bar, mat, create, build, bom, bomRows, cost, prices, setPrice, bounds, corners, lenOf, weightOf, nest1d, nest2d, toBoxes, toModel, movable, cleanPart, box, rail, brace,
     FINISHES, finish, paint, hingesFor, slideFor, addHw, doorPart, drawerParts, handles, withHandles, HANDLES, MOVES, moveOf, LITE, ledParts, poly, arcPart, bandOf, outline2, arcLen, polyStrips, hexes, num, int, r1,
     RND_AX, rndOutline, rndPoint, cutNote, sceneMap,
-    PLANE, planeOf, planePt, polyOn, arcOn, spanOf, polyArea, tilted, taperOf, noteOf, panelNote, barNote, norm2, fitBar, legBar, TABLE_TOPS, TABLE_LEGS,
+    PLANE, planeOf, planePt, polyOn, arcOn, spanOf, polyArea, tilted, taperOf, noteOf, panelNote, barNote, norm2, fitBar, legBar, TABLE_TOPS, TABLE_LEGS, tagName,
     /** 도면의 설계물들 (만든 차례) */
     all: () => (App.doc ? [...App.doc.all()].filter((e) => e.type === 'design') : []),
     /** 지금 보고 있는 설계물 */

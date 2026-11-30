@@ -156,7 +156,7 @@ const SEEN = `(sel) => { const e = document.querySelector(sel); if (!e) return f
     ok('the drawing is fitted as large as the screen allows, between the two floating rows', (big.w >= 300 || big.h >= 560) && big.top >= 52 && big.bottom <= 780 - 52, JSON.stringify(big));
     await p.tap('#dsViews [data-dview="front"]'); await p.waitForTimeout(250);
     const open = await p.evaluate(() => [...document.querySelectorAll('#dsViews .ds-view')].filter((b) => { const r = b.getBoundingClientRect(); return r.width > 0 && r.right <= innerWidth; }).map((b) => b.dataset.dview).join());
-    ok('tapping it opens all five (same view kept)', open === 'front,top,side,iso,all' && (await p.evaluate(() => App.current.designView || 'front')) === 'front' && (await cls(p)).includes('views-open'), open);
+    ok('tapping it opens all six, none past the screen edge (same view kept)', open === 'front,top,side,iso,all,asm' && (await p.evaluate(() => App.current.designView || 'front')) === 'front' && (await cls(p)).includes('views-open'), open);
     await p.tap('#dsViews [data-dview="top"]'); await p.waitForTimeout(500);
     ok('picking one switches the view and folds back', (await p.evaluate(() => App.current.designView)) === 'top' && !(await cls(p)).includes('views-open') && (await p.evaluate(() => [...document.querySelectorAll('#dsViews .ds-view')].filter((b) => b.getBoundingClientRect().width > 0).map((b) => b.dataset.dview).join())) === 'top');
     await p.tap('#dsViews [data-dview="top"]'); await p.waitForTimeout(200);
@@ -186,7 +186,7 @@ const SEEN = `(sel) => { const e = document.querySelector(sel); if (!e) return f
     await p.touchscreen.tap(20, 300); await p.waitForTimeout(250);
     // ☰ 안의 설계물 메뉴
     await p.tap('#btnTop'); await p.waitForTimeout(300);
-    ok('☰ in design mode: all views and the design name menu show below the panel', (await seen(p, '#btnDsShow')) && (await p.evaluate(() => [...document.querySelectorAll('#dsViews .ds-view')].filter((b) => b.getBoundingClientRect().width > 0).length)) === 5);
+    ok('☰ in design mode: all views and the design name menu show below the panel', (await seen(p, '#btnDsShow')) && (await p.evaluate(() => [...document.querySelectorAll('#dsViews .ds-view')].filter((b) => b.getBoundingClientRect().width > 0).length)) === 6);
     await p.tap('#btnDsShow'); await p.waitForTimeout(250);
     ok('the design menu opens there', (await seen(p, '#dsShows')) && (await seen(p, '#btnDsHelp')));
     await p.tap('#btnDsHelp'); await p.waitForTimeout(400);

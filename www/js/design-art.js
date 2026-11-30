@@ -89,7 +89,7 @@
     const addFin = (n, q, u, note, trade) => { if (!(q > 0)) return; const e = fin.find((x) => x.n === n && x.u === u); if (e) { e.q += q; if (note && !e.note) e.note = note; } else fin.push({ n, q, u, note: note || '', trade: trade || '목공' }); };
 
     /* ── 개구부·붙임: 크기를 벽 안에 들어가게, 자리(왼쪽에서)가 없으면 고르게 ── */
-    const raw = (Array.isArray(p.ops) ? p.ops : []).filter((o) => o && typeof o === 'object').slice(0, 12).map((o) => {
+    const raw = (Array.isArray(p.ops) ? p.ops : []).map((o, oi) => [o, oi]).filter(([o]) => o && typeof o === 'object').slice(0, 12).map(([o, oi]) => {
       const t = OP_DEF[o.t] ? o.t : 'niche', d0 = OP_DEF[t];
       const w = num(o.w, d0.w, 150, Math.max(150, W - 2 * (fw + lt) - 20));
       const s = t === 'pass' ? 0 : num(o.s, d0.s, t === 'niche' ? 0 : 60, H - 200);
@@ -97,7 +97,7 @@
       const head = t === 'tv' || t === 'shelf' || o.head === 'flat' || !A.isArch(o.head) ? 'flat' : o.head;
       const nsh = t === 'niche' ? int(o.n, 0, 0, 8) : t === 'shelf' ? int(o.n, 1, 1, 6) : 0;
       const led = ['inner', 'shelf'].includes(o.led) ? o.led : 'none';
-      return { t, w: r1(w), h: r1(h), s: r1(s), head, n: nsh, led, x: Number.isFinite(+o.x) && o.x !== '' && o.x != null ? +o.x : null, S: A.shape(head, w, h), dp: num(o.dp, 220, 80, 600), gap: num(o.gap, 350, 150, 900) };
+      return { oi, t, w: r1(w), h: r1(h), s: r1(s), head, n: nsh, led, x: Number.isFinite(+o.x) && o.x !== '' && o.x != null ? +o.x : null, S: A.shape(head, w, h), dp: num(o.dp, 220, 80, 600), gap: num(o.gap, 350, 150, 900) };
     });
     const autos = raw.filter((o) => o.x == null), sumA = autos.reduce((t, o) => t + o.w, 0);
     let ax = (W - sumA) / (autos.length + 1);
@@ -128,43 +128,61 @@
     };
     const masks = ops.map((o) => maskOf(o, 0));
 
-    /* ── 구역: 왼쪽부터 폭(마지막은 남는 폭), 오른쪽 경계는 비스듬하게(lean) 둘 수 있음 ── */
-    let zl = (Array.isArray(p.zones) ? p.zones : []).filter((z) => z && typeof z === 'object').slice(0, 8).map((z) => {
+    /* ── 구역: 왼쪽부터 폭(마지막은 남는 폭). 오른쪽 경계는 비스듬하게(lean) 또는 가운데 높이에서 꺾이게(chev: < 모양) 둘 수 있음 ── */
+    let zl = (Array.isArray(p.zones) ? p.zones : []).map((z, i) => [z, i]).filter(([z]) => z && typeof z === 'object').slice(0, 8).map(([z, i]) => {
       const t = FIN_DEF[z.t] ? z.t : 'paint', d0 = FIN_DEF[t];
-      return { t, w: num(z.w, 0, 0, W), a: num(z.a, d0.a || 0, 20, 2400), b: num(z.b, d0.b || 0, 0, 2400), dado: num(z.dado, 0, 0, H - 300), edge: EDGES.some((e) => e[0] === z.edge) ? z.edge : 'full', lean: num(z.lean, 0, -3000, 3000), f: finish(z.c) };
+      return { i, t, w: num(z.w, 0, 0, W), a: num(z.a, d0.a || 0, 20, 2400), b: num(z.b, d0.b || 0, 0, 2400), dado: num(z.dado, 0, 0, H - 300), edge: EDGES.some((e) => e[0] === z.edge) ? z.edge : 'full', lean: num(z.lean, 0, -3000, 3000), chev: num(z.chev, 0, -3000, 3000), f: finish(z.c) };
     });
-    if (!zl.length) zl = [{ t: 'paint', w: 0, a: 0, b: 0, dado: 0, edge: 'full', lean: 0, f: finish('none') }];
+    if (!zl.length) zl = [{ i: 0, t: 'paint', w: 0, a: 0, b: 0, dado: 0, edge: 'full', lean: 0, chev: 0, f: finish('none') }];
     const fixedW = zl.slice(0, -1).reduce((t, z) => t + (z.w > 0 ? z.w : 0), 0), nAuto = zl.slice(0, -1).filter((z) => !(z.w > 0)).length + 1;
     const scale = fixedW > W - 100 * nAuto ? (W - 100 * nAuto) / fixedW : 1, autoW = (W - fixedW * scale) / nAuto;
     let zx = 0;
     zl.forEach((z, i) => { z.x0 = r1(zx); z.ww = i === zl.length - 1 ? W - zx : z.w > 0 ? z.w * scale : autoW; zx += z.ww; z.x1 = r1(i === zl.length - 1 ? W : zx); });
-    zl.forEach((z, i) => { z.lr = i === zl.length - 1 ? 0 : Math.max(-(z.x1 - 50), Math.min(W - z.x1 - 50, z.lean)); z.ll = i ? zl[i - 1].lr : 0; });
+    // 경계선: 바닥·가운데 높이·꼭대기에서 x가 밀린 거리 [아래, 가운데, 위]. 비스듬하면 [0, 기울기/2, 기울기], 꺾이면 [0, 꺾임, 0]
+    zl.forEach((z, i) => {
+      const last = i === zl.length - 1, lim = (v) => Math.max(-(z.x1 - 50), Math.min(W - z.x1 - 50, v)), lr = lim(z.lean), cv = lim(z.chev);
+      z.ro = last ? [0, 0, 0] : Math.abs(cv) > 0.5 ? [0, cv, 0] : [0, lr / 2, lr];
+      z.lo = i ? zl[i - 1].ro : [0, 0, 0];
+      z.minX = Math.max(0, z.x0 + Math.min(...z.lo)); z.maxX = Math.min(W, z.x1 + Math.max(...z.ro));
+    });
     const Z0 = base, Z1 = H - crown;
-    /** 구역(네 변, 좌우는 비스듬할 수 있음)과 높이 띠 [za, zb]로 자름 */
-    const clipZone = (P, z, za = Z0, zb = Z1) => {
-      let Q = clipHalf(clipHalf(P, 0, -1, -za), 0, 1, zb);
-      // 왼쪽 경계: 아래 (x0, 0) → 위 (x0 + ll, H). 오른쪽 경계: 아래 (x1, 0) → 위 (x1 + lr, H)
-      Q = clipHalf(Q, -H, z.ll, -H * z.x0);
-      Q = clipHalf(Q, H, -z.lr, H * z.x1);
-      return clipHalf(clipHalf(Q, -1, 0, 0), 1, 0, W);
+    /** 선(아래 (x + oa, zlo) → 위 (x + ob, zhi))의 왼쪽(keepLeft) 또는 오른쪽만 남김 */
+    const lineClip = (P, x, oa, ob, zlo, zhi, keepLeft) => { const dz = zhi - zlo, k = ob - oa, c = dz * (x + oa) - k * zlo; return keepLeft ? clipHalf(P, dz, -k, c) : clipHalf(P, -dz, k, -c); };
+    /** 경계(곧거나 가운데에서 꺾임)의 한쪽만 남김 → 조각들. 꺾인 쪽을 품는 구역은 볼록(두 선의 안쪽), 반대쪽 구역은 꺾인 곳에 닿는 조각만 위아래로 나뉨 */
+    const sideClip = (list, x, o, keepLeft) => {
+      const bend = o[1] - (o[0] + o[2]) / 2, out = [];
+      if (Math.abs(bend) < 0.01) return list.map((P) => lineClip(P, x, o[0], o[2], 0, H, keepLeft)).filter((P) => P.length >= 3);
+      const convex = keepLeft ? bend > 0 : bend < 0;
+      list.forEach((P) => {
+        if (convex) { const Q = lineClip(lineClip(P, x, o[0], o[1], 0, H / 2, keepLeft), x, o[1], o[2], H / 2, H, keepLeft); if (Q.length >= 3) out.push(Q); return; }
+        const b = bboxOf(P);
+        if (keepLeft ? b[2] <= x + Math.min(...o) + 0.01 : b[0] >= x + Math.max(...o) - 0.01) { out.push(P); return; }
+        [lineClip(clipHalf(P, 0, 1, H / 2), x, o[0], o[1], 0, H / 2, keepLeft), lineClip(clipHalf(P, 0, -1, -H / 2), x, o[1], o[2], H / 2, H, keepLeft)].forEach((Q) => { if (Q.length >= 3 && areaOf(Q) > 1) out.push(Q); });
+      });
+      return out;
     };
-    const zoneArea = (z, za, zb) => areaOf(clipZone(rect(-5000, za, W + 5000, zb), z, za, zb));
+    /** 구역(좌우 경계는 비스듬하거나 꺾일 수 있음)과 높이 띠 [za, zb]로 자름 → 볼록 조각들 */
+    const clipZone = (P, z, za = Z0, zb = Z1) => {
+      const Q = clipHalf(clipHalf(clipHalf(clipHalf(P, 0, -1, -za), 0, 1, zb), -1, 0, 0), 1, 0, W);
+      return Q.length >= 3 ? sideClip(sideClip([Q], z.x0, z.lo, false), z.x1, z.ro, true) : [];
+    };
+    const zoneArea = (z, za, zb) => clipZone(rect(-5000, za, W + 5000, zb), z, za, zb).reduce((t, Q) => t + areaOf(Q), 0);
 
     /* ── 마감 조각 넣기 ── */
-    let pieces = 0, capped = false;
+    let pieces = 0, capped = false, curZ = null; // curZ: 지금 마감을 넣고 있는 구역의 차례 (조각에 zi로 적어 둠 — 화면에서 구역을 눌러 고를 때 씀)
     /** 볼록 다각형 하나를 마감 부재로 (바탕판 앞 y: −t ~ 0). o.real: 재단하는 판(부재표에 들어감) */
     const put = (P, name, m, t, color, o = {}) => {
       if (P.length < 3 || areaOf(P) < (o.min || 30)) return 0;
       if (pieces >= MAX_PIECES) { capped = true; return 0; }
       pieces++;
       const y = o.y != null ? o.y : -t, b = bboxOf(P);
-      const more = o.real ? (color ? { c: color, fin: o.finName || '' } : {}) : { role: 'fix', c: color, ...(o.hd ? { hd: true } : {}), ...(o.soft ? { soft: true } : {}) };
+      const more = { ...(o.real ? (color ? { c: color, fin: o.finName || '' } : {}) : { role: 'fix', c: color, ...(o.hd ? { hd: true } : {}), ...(o.soft ? { soft: true } : {}) }), ...(curZ != null ? { zi: curZ } : {}) };
       if (isRect(P)) parts.push({ ...box(name, m, b[0], y, b[1], b[2] - b[0], t, b[3] - b[1]), ...more });
       else parts.push({ ...poly(name, m, P.map(([x, z]) => [r1(x), r1(z)]), y, t), ...more, ...(o.real ? { pg: true } : {}) });
       return areaOf(P);
     };
     /** 다각형을 구역·개구부로 자른 조각들 */
-    const cut = (P, z, za, zb, extra = masks) => { const Q = clipZone(P, z, za, zb); return Q.length >= 3 ? subtractAll(Q, extra) : []; };
+    const cut = (P, z, za, zb, extra = masks) => clipZone(P, z, za, zb).flatMap((Q) => subtractAll(Q, extra));
 
     /* ── 1) 틀 ── */
     const Bx = (nm, x, y0, z, w, h, axis) => ({ s: 'box', n: nm, m: F.id, role: 'bar', axis, x: r1(x), y: r1(y0), z: r1(z), w: r1(w), d: r1(rowD), h: r1(h) });
@@ -291,6 +309,7 @@
     const ledRun = (pts) => { if (sp && pts.length >= 2) parts.push(...D.ledParts(pts, sp, `L${++ledN}`)); };
     const PN = (q) => paint(q, fNiche);
     holes.forEach((o) => {
+      const n0 = parts.length;
       const blind = o.t !== 'pass', back = blind && !two ? ct : 0;       // 한 면 벽의 니치: 뒤를 막는 판
       const y0 = yF, d = yB - yF - back, spg = o.S.spring, nm = o.t === 'pass' ? '통로' : o.t === 'tv' ? 'TV 자리' : '니치';
       if (spg > 1) { parts.push(PN(box(`${nm} 옆판`, C.id, o.x - lt, y0, o.s, lt, d, spg)), PN(box(`${nm} 옆판`, C.id, o.x + o.w, y0, o.s, lt, d, spg))); liningArea += 2 * spg * d; }
@@ -327,10 +346,11 @@
         ledRun([[o.x + 4, dy, z0], ...inn, [o.x + o.w - 4, dy, z0]]);
       }
       labels.push({ view: 'front', a0: o.x, a1: o.x + o.w, z0: o.s, z1: o.s + o.h, text: `${OP_SHORT[o.t]} ${Math.round(o.w)}` });
+      for (let k = n0; k < parts.length; k++) parts[k].oi = o.oi;       // 이 개구부의 부재 (화면에서 눌러 고를 때)
     });
     /* 무지주 선반: 벽 앞으로 dp만큼 */
     ops.filter((o) => o.t === 'shelf').forEach((o) => {
-      parts.push(box('무지주 선반', SH.id, o.x, -o.dp, o.s, o.w, o.dp, SH.t, { eb: o.w + 2 * o.dp }));
+      parts.push(box('무지주 선반', SH.id, o.x, -o.dp, o.s, o.w, o.dp, SH.t, { eb: o.w + 2 * o.dp, oi: o.oi }));
       shelfN++;
       addHw(hw, '무지주 선반 브래킷 (숨은 받침)', Math.max(2, Math.ceil(o.w / 450)));
       if (o.led === 'shelf') ledRun([[o.x + 15, -o.dp + 20, o.s - 5], [o.x + o.w - 15, -o.dp + 20, o.s - 5]]);
@@ -371,6 +391,7 @@
       return a;
     };
     zl.forEach((z) => {
+      curZ = z.i;
       const col = z.f.color || (z.t === 'slat' || z.t === 'board' ? '#cfa46c' : z.t === 'hex' || z.t === 'tile' || z.t === 'brick' ? '#b9bdc0' : z.t === 'panel' ? '#d8c3a0' : wallC);
       const cname = z.f.color ? z.f.name : fWall.color ? fWall.name : '기본색';
       let za = Z0;
@@ -392,7 +413,7 @@
       if (z.t === 'wains') wainscot(z, za, zb);
       else if (z.t === 'slat' || z.t === 'board') {
         const sw = z.t === 'slat' ? Math.max(10, Math.min(200, z.a)) : Math.max(40, Math.min(300, z.a)), g = z.t === 'slat' ? Math.max(0, Math.min(200, z.b)) : 2, th = z.t === 'slat' ? SLAT_T : BOARD_T;
-        const lo = Math.min(z.x0, z.x0 + z.ll), hi = Math.max(z.x1, z.x1 + z.lr), n = Math.max(1, z.t === 'slat' ? Math.floor((hi - lo + g) / (sw + g)) : Math.ceil((hi - lo) / (sw + g)));
+        const lo = z.minX, hi = z.maxX, n = Math.max(1, z.t === 'slat' ? Math.floor((hi - lo + g) / (sw + g)) : Math.ceil((hi - lo) / (sw + g)));
         const off = z.t === 'slat' ? (hi - lo - (n * sw + (n - 1) * g)) / 2 : 0;
         let cnt = 0, len = 0, area = 0, longest = 0;
         for (let i = 0; i < n; i++) {
@@ -406,7 +427,7 @@
       } else if (z.t === 'hex' || z.t === 'tile' || z.t === 'brick') {
         const hexT = z.t === 'hex', a = Math.max(40, Math.min(1200, z.a)), b = hexT ? 0 : Math.max(30, Math.min(1200, z.b || a));
         const R = a / Math.sqrt(3), px = a + GROUT, pz = hexT ? px * 0.8660254 : b + GROUT;
-        const lo = Math.min(z.x0, z.x0 + z.ll), hi = Math.max(z.x1, z.x1 + z.lr), fadeW = Math.max(2 * px, (hi - lo) * 0.4);
+        const lo = z.minX, hi = z.maxX, fadeW = Math.max(2 * px, (hi - lo) * 0.4);
         const fr = z.edge === 'right' || z.edge === 'both', fl = z.edge === 'left' || z.edge === 'both';
         const zf = { ...z, x0: fl ? Math.max(0, z.x0 - px) : z.x0, x1: fr ? Math.min(W, z.x1 + px) : z.x1 }; // 흩어지는 쪽은 한 장만큼 넘어가도 됨
         const full = hexT ? (3 * Math.sqrt(3) * R * R) / 2 : a * b, name = hexT ? `육각 타일 ${Math.round(a)} (${cname})` : `${z.t === 'brick' ? '브릭 타일' : '타일'} ${Math.round(a)}×${Math.round(b)} (${cname})`;
@@ -429,7 +450,7 @@
         }
         tiles.set(name, st);
       } else if (z.t === 'panel') { // 큰 패널: 줄눈 5mm, 폭은 구역을 고르게 나눔, 높이는 원장(2440)에서 나눔 — 재단하는 판이라 부재표에 들어감
-        const P = sheet(PANEL), gap = 5, lo = Math.min(z.x0, z.x0 + z.ll), hi = Math.max(z.x1, z.x1 + z.lr), n = Math.max(1, Math.round((hi - lo) / Math.max(150, Math.min(1220, z.a)))), pw = (hi - lo - gap * (n - 1)) / n;
+        const P = sheet(PANEL), gap = 5, lo = z.minX, hi = z.maxX, n = Math.max(1, Math.round((hi - lo) / Math.max(150, Math.min(1220, z.a)))), pw = (hi - lo - gap * (n - 1)) / n;
         const kz = Math.max(1, Math.ceil((zb - za) / 2440 - 1e-9)), ph = (zb - za - gap * (kz - 1)) / kz;
         for (let i = 0; i < n; i++) for (let j = 0; j < kz; j++) {
           const x = lo + i * (pw + gap), zz = za + j * (ph + gap);
@@ -438,6 +459,7 @@
         addHw(hw, '패널 본드·실타카', Math.max(1, Math.ceil(zoneArea(z, za, zb) / 3e6)));
       }
     });
+    curZ = null;
     parts.push({ s: 'box', n: '벽 윤곽', m: 'fix', role: 'fix', hd: true, wire: true, x: 0, y: 0, z: 0, w: W, d: ct, h: H });
     tiles.forEach((st, name) => {
       addFin(name, Math.ceil(st.n * 1.1), '장', `붙는 넓이 ${M2(st.area)}㎡ · ${st.n}장 + 여유 10%${st.cutN ? ` · 잘라 붙이는 것 ${st.cutN}장` : ''}`, '타일');
@@ -497,6 +519,8 @@
     ];
     return {
       parts, hw, fin, labels, spec, info, cam: -0.5, depthSort: 'y',
+      // 화면에서 눌러 고르고 끌 때 쓰는 자리: 구역(원래 차례 i, 좌우 끝과 경계가 밀린 거리)·개구부(원래 차례 i)
+      art: { W, H, zones: zl.map((z) => ({ i: z.i, t: z.t, x0: z.x0, x1: z.x1, lo: z.lo, ro: z.ro, w: z.w })), ops: ops.map((o) => ({ i: o.oi, t: o.t, x: o.x, w: o.w, s: o.s, h: o.h, tier: o.i })) },
       chain: { x: (() => { const full = uniq([0, W, ...zl.slice(0, -1).map((z) => z.x1), ...holes.flatMap((o) => [o.x, o.x + o.w])]); return full.length <= 12 ? full : uniq([0, W, ...zl.slice(0, -1).map((z) => z.x1)]); })(), y: [0, Tt], z: zs.length <= 10 ? zs : uniq([0, H]) },
     };
   }
@@ -605,6 +629,7 @@
     { k: 'edge', label: '가장자리', options: EDGES, when: (it) => it.t === 'hex' || it.t === 'tile' || it.t === 'brick' },
     { k: 'dado', label: '하단 웨인스코팅', opt: true, when: (it) => it.t !== 'wains' },
     { k: 'lean', label: '경계 기울기', opt: true, min: -3000 },
+    { k: 'chev', label: '경계 꺾임 (<)', opt: true, min: -3000 },
   ];
   const opItem = [
     { k: 't', options: OP_KINDS },
@@ -630,10 +655,11 @@
       ['세로 루버 + 사선 패널 벽 3600', { T: 39, zones: [Z('slat', 2000, { c: 'oak', a: 30, b: 20, lean: -700 }), Z('paint', 0, { c: 'white' })], base: 0 }],
       ['전체 웨인스코팅 벽 3000 (몰딩 프레임)', { W: 3000, T: 39, zones: [Z('wains', 0, { c: 'ivory' })], trim: 'ivory', fin: 'ivory', crown: 60 }],
       ['아치 통로 + 수납 니치 벽 3600', { T: 300, zones: [Z('paint', 0)], ops: [{ t: 'niche', w: 800, h: 2200, s: 0, head: 'round', n: 4, x: 500 }, { t: 'pass', w: 1000, h: 2200, s: 0, head: 'round', x: 2000 }], fin: 'beige', nicheFin: 'oak', base: 0 }],
+      ['세로 루버 + 꺾인 흰 패널 벽 3600 (<)', { T: 39, zones: [Z('slat', 2300, { c: 'oak', a: 30, b: 20, chev: -1000 }), Z('paint', 0, { c: 'white' })], base: 0 }],
     ],
     fields: [
       { k: 'zones', label: '구역 (마감)', hint: '왼쪽부터 · 마지막은 남는 폭', addLabel: '구역', type: 'list', add: Z('paint', 900), defs: FIN_DEF, item: zoneItem, sum: false,
-        note: '폭을 0으로 두면 남는 폭을 나눠 가집니다. ‘하단 웨인스코팅’에 높이(예: 900)를 넣으면 그 아래는 몰딩 프레임, 위는 고른 마감이 됩니다. ‘경계 기울기’는 오른쪽 경계의 윗부분이 밀리는 거리(+ 오른쪽, − 왼쪽) — 사선으로 나뉘는 벽.' },
+        note: '폭을 0으로 두면 남는 폭을 나눠 가집니다. ‘하단 웨인스코팅’에 높이(예: 900)를 넣으면 그 아래는 몰딩 프레임, 위는 고른 마감이 됩니다. ‘경계 기울기’는 오른쪽 경계의 윗부분이 밀리는 거리(+ 오른쪽, − 왼쪽) — 사선으로 나뉘는 벽. ‘경계 꺾임’은 가운데 높이에서 경계가 밀리는 거리(− 이면 < 모양, + 이면 > 모양) — 뾰족하게 파고드는 패널.' },
       { k: 'ops', label: '개구부·선반', hint: '니치·TV·선반·통로', addLabel: '개구부·선반', type: 'list', add: { t: 'niche', w: 600, h: 1200, s: 900, head: 'flat', n: 2 }, defw: { niche: 600, tv: 1500, shelf: 900, pass: 900 }, defs: OP_DEF, item: opItem, sum: false,
         note: '‘왼쪽에서’를 비우면 벽에 고르게 놓습니다. 니치·TV 자리의 깊이는 벽 두께에서 바탕판을 뺀 만큼입니다. TV 크기 어림: 55인치 1,230 × 710 · 65인치 1,450 × 830 · 75인치 1,680 × 960 · 85인치 1,900 × 1,080.' },
       { k: 'W', label: '벽 길이', unit: 'mm' }, { k: 'H', label: '벽 높이', unit: 'mm' }, { k: 'T', label: '벽 두께 (틀 + 바탕판)', unit: 'mm' },
