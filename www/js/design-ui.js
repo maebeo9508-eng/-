@@ -134,7 +134,11 @@
     const parts = B.parts.filter((q) => q.role === 'panel' || q.role === 'bar' || q.role === 'slab' || (q.role === 'fix' && !q.hd) || (q.role === 'lite' && !q.halo)).map((q) => {
       const c = { id: uid(), s: q.s, n: q.n, m: q.m, ...(q.c ? { c: q.c, fin: q.fin || '' } : {}) };
       if (q.s === 'bar') Object.assign(c, { a: q.a.slice(), b: q.b.slice() }); else Object.assign(c, { x: q.x, y: q.y, z: q.z, w: q.w, d: q.d, h: q.h });
-      if (q.s === 'poly' || q.s === 'arc') Object.assign(c, { pts: q.pts.map((p) => p.slice()), ...(q.s === 'arc' ? { t: q.t } : {}) }); // 곡선 부재
+      if (q.s === 'poly' || q.s === 'arc') Object.assign(c, { pts: q.pts.map((p) => p.slice()), ...(q.s === 'arc' ? { t: q.t } : {}), ...(q.ax === 'x' || q.ax === 'z' ? { ax: q.ax } : {}), ...(q.pg ? { pg: true } : {}) }); // 곡선·다각형 부재
+      if (q.s === 'rnd') Object.assign(c, { ax: q.ax, r: q.r, ...(q.full ? { full: true } : {}) });                 // 둥근 부재
+      if (D().tilted(q)) Object.assign(c, { ra: q.ra, rd: q.rd });                                                   // 기울인 판
+      if (q.s === 'bar' && q.tp > 0 && q.tp < 1) c.tp = q.tp;                                                        // 가늘어지는 막대
+      if (q.nt) c.nt = q.nt;
       if (q.role === 'slab' || q.role === 'fix') Object.assign(c, { role: q.role, ...(q.mn ? { mn: q.mn } : {}), ...(q.gl ? { gl: true } : {}), ...(q.metal ? { metal: true } : {}) });
       if (q.eb > 0) c.eb = q.eb;
       if (q.role === 'lite') Object.assign(c, { role: 'lite', lt: q.lt, k: q.k, pf: q.pf, ...(q.run ? { run: q.run } : {}) });
@@ -179,7 +183,7 @@
     bar.hidden = !isMode();
     if (!isMode()) return;
     const el = cur(), list = D().all();
-    bar.innerHTML = `<button type="button" class="cat-btn cat-all" data-act="ds-new" title="자유 설계·내려받은 3D 모델·수납장·테이블·각파이프 틀·전광판">＋ 새 설계</button>`
+    bar.innerHTML = `<button type="button" class="cat-btn cat-all" data-act="ds-new" title="자유 설계·내려받은 3D 모델·아트월·수납장·테이블·모양 가구·각파이프 틀·전광판">＋ 새 설계</button>`
       + list.map((e) => `<button type="button" class="cat-btn" data-design="${esc(e.id)}" aria-pressed="${!!el && e.id === el.id}" title="${esc(D().KINDS[e.kind] ? D().KINDS[e.kind].label : '')}">${esc(e.name)}</button>`).join('');
     // 휴대폰: 설계물 줄 대신 위쪽 단추 하나(지금 설계물 이름)와 그 메뉴 안의 목록
     const nm = document.getElementById('dsShowName'), menu = document.getElementById('dsMenuList');
@@ -218,12 +222,13 @@
               <button type="button" class="ds-start" data-kind="model"><b>내려받은 3D 모델</b><span>GLB·<wbr>OBJ·<wbr>DAE·<wbr>STL·<wbr>zip 파일 열어 보기</span></button>
             </div>
           </section>
-          <div class="ds-new-sub">규격 예시에서 고르기</div>
-          ${['kitchen', 'closet', 'archwall', 'cabinet', 'table', 'shelf', 'counter', 'frame', 'led'].filter((k) => K[k]).map((k) => `
+          ${[['벽 · 아트월', ['artwall', 'gate', 'archwall']], ['모양 가구 (사선 · 둥근 · 육각)', ['treeshelf', 'hexshelf', 'ladder', 'seat']], ['가구', ['kitchen', 'closet', 'cabinet', 'table', 'counter', 'shelf']], ['틀 · 전광판', ['frame', 'led']]].map(([group, kinds]) => `
+          <div class="ds-new-sub">${esc(group)} <small>규격 예시에서 고르기</small></div>
+          ${kinds.filter((k) => K[k]).map((k) => `
             <section class="ds-kind"><h3>${esc(K[k].label)}</h3>
               <div class="ds-presets">${K[k].presets.map(([name], i) => `<button type="button" class="chip" data-kind="${k}" data-preset="${i}">${esc(name)}</button>`).join('')}</div>
-            </section>`).join('')}
-          <p class="props-meta">규격 예시를 고르면 바로 만들어지고, 오른쪽 <b>속성</b>에서 치수·자재·선반 수를 바꾸면 도면과 <b>부재표</b>(집계)가 따라 바뀝니다. 다 되면 ‘사물로 등록’해서 인테리어·조감도 도면에 놓을 수 있습니다.</p>
+            </section>`).join('')}`).join('')}
+          <p class="props-meta">규격 예시를 고르면 바로 만들어지고, 오른쪽 <b>속성</b>에서 치수·자재·선반 수를 바꾸면 도면과 <b>부재표</b>(집계)가 따라 바뀝니다. 다 되면 ‘사물로 등록’해서 인테리어·조감도 도면에 놓을 수 있습니다. 자유 설계에서는 판을 <b>기울이고</b>(사선 선반) <b>모양</b>(사다리꼴·삼각·육각)을 바꿔 네모가 아닌 것도 직접 만듭니다.</p>
         </div>`,
       actions: [{ id: 'close', label: '닫기', primary: true }],
       onOpen(body) {
@@ -291,7 +296,7 @@
         const pre = c.label ? `${c.label}: ` : '';
         return `<select class="field-select ds-li-${c.k}" data-li="${c.k}" aria-label="${esc(c.label || '종류')}">${c.options.map(([val, label]) => `<option value="${esc(val)}" ${String(val) === String(it[c.k] == null ? c.options[0][0] : it[c.k]) ? 'selected' : ''}>${esc(pre + label)}</option>`).join('')}</select>`;
       }
-      if (c.k !== 'w') return `<span class="field-box ds-li-n"><span class="ds-li-lab">${esc(c.label || '')}</span><input type="text" inputmode="numeric" data-li="${c.k}" value="${it[c.k] == null ? '' : esc(it[c.k])}" autocomplete="off" aria-label="${esc(c.label || c.k)} (mm)"></span>`;
+      if (c.k !== 'w') return `<span class="field-box ds-li-n${c.label && c.label.length > 5 ? ' is-wide' : ''}"><span class="ds-li-lab">${esc(c.label || '')}</span><input type="text" inputmode="numeric" data-li="${c.k}" value="${it[c.k] == null ? '' : esc(it[c.k])}" ${c.opt ? 'placeholder="비움"' : ''} autocomplete="off" aria-label="${esc(c.label || c.k)} (mm)"></span>`;
       return `<span class="field-box ds-li-w"><input type="text" inputmode="numeric" data-li="${c.k}" value="${it[c.k] == null ? '' : esc(it[c.k])}" autocomplete="off" aria-label="폭 (mm)" title="폭 (mm)"></span>`;
     };
     const row = (it, i) => `
@@ -308,7 +313,7 @@
       </div>`;
     const total = list.reduce((t, it) => t + (Number(it.w) || 0), 0);
     return `<div class="ds-list" data-list="${f.k}">
-        <div class="field-group-label">${esc(f.label)} <small>${esc(f.hint || '')} · 폭 합 ${fmt(total)} mm</small></div>
+        <div class="field-group-label">${esc(f.label)} <small>${esc(f.hint || '')}${f.sum === false ? '' : ` · 폭 합 ${fmt(total)} mm`}</small></div>
         ${list.map(row).join('')}
         <button type="button" class="btn ds-li-add" data-act="ds-li-add">＋ ${esc(f.addLabel || (f.k === 'cols' ? '칸' : '모듈'))} 추가</button>
         ${f.note ? `<p class="props-meta ds-li-note">${esc(f.note)}</p>` : ''}
@@ -349,8 +354,8 @@
     const user = !!q.user;
     const f = (k, label, v) => `<div class="field"><label class="field-label">${label}</label><div class="field-box"><input type="text" inputmode="decimal" data-part="${k}" value="${fmt(v).replace(/,/g, '')}" autocomplete="off" aria-label="${label} (mm)"></div></div>`; // 칸이 좁아 단위(mm)는 묶음 이름에
     const mats = `<select data-part="m">${q.s === 'bar' ? '' : D().SHEETS.map((s) => `<option value="${s.id}" ${s.id === q.m ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}${(q.s === 'poly' || q.s === 'arc') ? '' : D().BARS.map((b) => `<option value="${b.id}" ${b.id === q.m ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select>`;
-    const curved = q.s === 'poly' || q.s === 'arc';
-    const sizeText = q.s === 'rnd' ? `${[q.w, q.d, q.h].sort((a, b) => b - a).map(fmt).join(' × ')} mm · ${q.full ? '원·타원' : `모서리 R${fmt(q.r)}`}` : q.s === 'arc' ? `곡선 길이 ${fmt(D().arcLen(q))} × ${fmt(q.d)} × ${fmt(q.t)} mm (휘어 붙임)` : q.s === 'poly' ? `${fmt(q.w)} × ${fmt(q.h)} × ${fmt(q.d)} mm (곡선 윤곽)` : q.s === 'bar' ? `길이 ${fmt(D().lenOf(q))} mm (비스듬히)` : q.role === 'bar' ? `길이 ${fmt(D().lenOf(q))} mm` : `${[q.w, q.d, q.h].sort((a, b) => b - a).map(fmt).join(' × ')} mm`;
+    const curved = q.s === 'poly' || q.s === 'arc', tilt = D().tilted(q);
+    const sizeText = tilt ? `${[q.w, q.d, q.h].sort((a, b) => b - a).map(fmt).join(' × ')} mm · ${fmt(Math.abs(q.rd))}° 기울임` : q.s === 'rnd' ? `${[q.w, q.d, q.h].sort((a, b) => b - a).map(fmt).join(' × ')} mm · ${q.full ? '원·타원' : `모서리 R${fmt(q.r)}`}` : q.s === 'arc' ? `곡선 길이 ${fmt(D().arcLen(q))} × ${fmt(q.d)} × ${fmt(q.t)} mm (휘어 붙임)` : q.s === 'poly' ? `${fmt(q.w)} × ${fmt(q.h)} × ${fmt(q.d)} mm (곡선 윤곽)` : q.s === 'bar' ? `길이 ${fmt(D().lenOf(q))} mm (비스듬히)` : q.role === 'bar' ? `길이 ${fmt(D().lenOf(q))} mm` : `${[q.w, q.d, q.h].sort((a, b) => b - a).map(fmt).join(' × ')} mm`;
     if (!user) {
       return `<div class="field-group-label">고른 부재</div>
         <div class="stats"><div class="stat"><span class="stat-label">${esc(q.n)}</span><span class="stat-value">${esc(sizeText)}</span><small>${esc(M.name || '')} · 자리 X ${fmt(q.s === 'bar' ? q.a[0] : q.x)} · Y ${fmt(q.s === 'bar' ? q.a[1] : q.y)} · Z ${fmt(q.s === 'bar' ? q.a[2] : q.z)}</small></div></div>
@@ -370,13 +375,18 @@
       </div>` : ''}
       ${q.s === 'bar' ? `
         <div class="field-group-label">시작 점 <small>mm</small></div><div class="field-grid ds-3">${f('a0', 'X', q.a[0])}${f('a1', 'Y (깊이)', q.a[1])}${f('a2', 'Z (높이)', q.a[2])}</div>
-        <div class="field-group-label">끝 점 <small>mm</small></div><div class="field-grid ds-3">${f('b0', 'X', q.b[0])}${f('b1', 'Y (깊이)', q.b[1])}${f('b2', 'Z (높이)', q.b[2])}</div>` : `
+        <div class="field-group-label">끝 점 <small>mm</small></div><div class="field-grid ds-3">${f('b0', 'X', q.b[0])}${f('b1', 'Y (깊이)', q.b[1])}${f('b2', 'Z (높이)', q.b[2])}</div>
+        ${q.role === 'bar' ? `<div class="field-grid ds-fields"><div class="field"><label class="field-label">끝 점 쪽 굵기 (%)</label><div class="field-box"><input type="text" inputmode="numeric" data-part="tp100" value="${Math.round((q.tp > 0 && q.tp < 1 ? q.tp : 1) * 100)}" autocomplete="off" aria-label="끝 점 쪽 굵기 (%) — 100이면 곧은 막대"></div></div></div>` : ''}` : `
         <div class="field-group-label">자리 <small>왼쪽·앞·아래 구석, mm</small></div><div class="field-grid ds-3">${f('x', 'X', q.x)}${f('y', 'Y (깊이)', q.y)}${f('z', 'Z (높이)', q.z)}</div>
-        ${curved ? '<p class="props-meta">곡선 부재는 크기를 값으로 바꿀 수 없습니다. 자리만 옮기고, 모양은 원래 설계(되돌리기)에서 고치세요.</p>' : `<div class="field-group-label">크기 <small>mm</small></div><div class="field-grid ds-3">${f('w', '폭 (X)', q.w)}${f('d', '깊이 (Y)', q.d)}${f('h', '높이 (Z)', q.h)}</div>`}`}
-      ${q.s === 'bar' || curved ? '' : `<div class="field-group-label">돌리기 <small>가운데는 그대로, 두 치수를 맞바꿈</small></div>
+        ${q.s === 'arc' ? '<p class="props-meta">휘어 붙이는 띠는 크기를 값으로 바꿀 수 없습니다. 자리만 옮기고, 모양은 원래 설계(되돌리기)에서 고치세요.</p>' : `<div class="field-group-label">크기 <small>mm${q.s === 'poly' ? ' · 둘러싼 네모 (윤곽이 그 비율로 늘어남)' : tilt ? ' · 기울이기 전의 재단 치수' : ''}</small></div><div class="field-grid ds-3">${f('w', '폭 (X)', q.w)}${f('d', '깊이 (Y)', q.d)}${f('h', '높이 (Z)', q.h)}</div>`}
+        ${q.s === 'poly' && q.pts.length <= 16 ? `<p class="props-meta">꼭짓점 ${q.pts.length}개 — ${{ y: '정면도', z: '평면도', x: '측면도' }[q.ax || 'y']}에서 주황 점을 끌어 옮기고, 변 가운데의 작은 네모를 끌면 꼭짓점이 하나 생깁니다 (이웃 점에 겹치면 없어짐).</p>` : ''}
+        ${tilt ? `<div class="field-group-label">기울기 <small>가운데를 축으로 · 반시계가 +</small></div><div class="field-grid ds-fields">
+          <div class="field"><label class="field-label">각도 (°)</label><div class="field-box"><input type="text" inputmode="decimal" data-part="rd" value="${esc(String(q.rd))}" autocomplete="off" aria-label="기울기 (도)"></div></div>
+          <div class="field"><label class="field-label">어디서 보고</label><div class="field-row">${sel2('ra', [['y', '정면에서'], ['z', '위에서'], ['x', '옆에서']], q.ra)}</div></div></div>` : ''}`}
+      ${q.s === 'bar' || curved || tilt ? '' : `<div class="field-group-label">돌리기 <small>가운데는 그대로, 두 치수를 맞바꿈</small></div>
       <div class="btn-row ds-rot"><button type="button" class="btn" data-act="ds-part-rot" data-ax="z" title="위에서 봐서 90° (폭 ↔ 깊이)">폭 ↔ 깊이</button><button type="button" class="btn" data-act="ds-part-rot" data-ax="x" title="세우기·눕히기 (깊이 ↔ 높이)">깊이 ↔ 높이</button><button type="button" class="btn" data-act="ds-part-rot" data-ax="y" title="세우기·눕히기 (폭 ↔ 높이)">폭 ↔ 높이</button></div>`}
       <div class="field-group-label">모양 고치기</div>
-      <div class="btn-row ds-ops"><button type="button" class="btn" data-act="ds-part-cut" title="한 방향으로 여러 조각으로 (같은 크기로, 또는 길이를 정해서)">자르기</button><button type="button" class="btn" data-act="ds-part-bend" title="정한 자리에서 끝 쪽을 꺾어 ㄱ자로">꺾기</button><button type="button" class="btn" data-act="ds-part-round" title="원·타원으로, 모서리만 둥글게, 네모로 되돌리기">둥글게</button></div>
+      <div class="btn-row ds-ops"><button type="button" class="btn" data-act="ds-part-cut" title="한 방향으로 여러 조각으로 (같은 크기로, 또는 길이를 정해서)">자르기</button><button type="button" class="btn" data-act="ds-part-bend" title="정한 자리에서 끝 쪽을 꺾어 ㄱ자로">꺾기</button>${q.s === 'bar' || q.s === 'arc' ? '' : '<button type="button" class="btn" data-act="ds-part-shape" title="둥글게(원·타원·모서리 R) · 사다리꼴·삼각형·육각형 같은 다각형 · 네모로 되돌리기">모양</button>'}${q.s === 'box' ? '<button type="button" class="btn" data-act="ds-part-tilt" title="가운데를 축으로 비스듬히 (사선 선반·기운 등받이). 재단 치수는 그대로">기울이기</button>' : ''}${q.role === 'bar' && q.s !== 'rnd' ? '<button type="button" class="btn" data-act="ds-part-taper" title="막대 한쪽 끝을 가늘게 (테이퍼 다리)">테이퍼</button>' : ''}</div>
       <div class="btn-row"><button type="button" class="btn" data-act="ds-part-copy">부재 복제</button><button type="button" class="btn btn-danger" data-act="ds-part-del">부재 지우기</button></div>`;
   }
   function toolHtml() {
@@ -423,7 +433,7 @@
   }
   function emptyHtml() {
     return `<div class="ds-props"><div class="empty"><div class="empty-title">설계물이 없습니다</div>
-      <p><b>자유 설계</b>로 판·막대를 하나씩 넣어 직접 만들거나, 수납장·책장, 테이블, 선반, 카운터, 각파이프 틀, 전광판(LED) 틀을 치수로 만들고 재단표와 설계도면(PDF·DXF)을 뽑습니다. 내려받은 3D 모델(GLB·OBJ·DAE·STL, 압축파일째로도)을 열어 볼 수도 있습니다.</p>
+      <p><b>자유 설계</b>로 판·막대를 하나씩 넣어 직접 만들거나, <b>아트월</b>(템바·웨인스코팅·타일·니치), 수납장·책장, 테이블(원형·육각·벌어진 다리), 나무 모양 책장·벌집 선반·의자, 카운터, 각파이프 틀, 전광판(LED) 틀을 치수로 만들고 재단표와 설계도면(PDF·DXF)을 뽑습니다. 내려받은 3D 모델(GLB·OBJ·DAE·STL, 압축파일째로도)을 열어 볼 수도 있습니다.</p>
       <button type="button" class="btn btn-primary" data-act="ds-new">＋ 새 설계</button></div></div>`;
   }
   /** 속성 칸을 그림 (props.js가 설계 모드일 때 부름) */
@@ -454,7 +464,7 @@
       const list = Array.isArray(el.p[box.dataset.list]) ? el.p[box.dataset.list] : [];
       box.querySelectorAll('[data-i]').forEach((row) => {
         const it = list[+row.dataset.i];
-        if (it) row.querySelectorAll('[data-li]').forEach((inp) => { if (inp !== active && it[inp.dataset.li] != null) inp.value = it[inp.dataset.li]; });
+        if (it) row.querySelectorAll('[data-li]').forEach((inp) => { if (inp === active) return; const v = it[inp.dataset.li]; if (v != null) inp.value = v; else if (inp.tagName === 'INPUT') inp.value = ''; });
       });
       const sm = box.querySelector('.field-group-label small');
       if (sm) sm.textContent = sm.textContent.replace(/폭 합 [\d,.]+ mm/, `폭 합 ${fmt(list.reduce((t, it) => t + (Number(it.w) || 0), 0))} mm`);
@@ -480,18 +490,19 @@
     let html = head;
     if (b.spec.length) html += sec('마감사양', '', b.spec.map((t) => { const i = t.indexOf(':'); return tr(i > 0 ? t.slice(0, i) : t, i > 0 ? t.slice(i + 1).trim() : ''); }));
     b.sheets.forEach((s) => {
-      const rows = b.panels.filter((r) => r.g === s.g).map((r) => tr(r.n, `${r.q}장`, `${fmt(r.l)} × ${fmt(r.w)} × ${fmt(r.t)} mm`));
+      const rows = b.panels.filter((r) => r.g === s.g).map((r) => tr(r.n, `${r.q}장`, `${fmt(r.l)} × ${fmt(r.w)} × ${fmt(r.t)} mm${r.cut === 'poly' ? ' · 다각형 (윤곽대로 자름)' : ''}${r.nt ? ` · ${r.nt}` : ''}`));
       rows.push(tr(`원장 (${s.sh} × ${s.sw})`, `${s.count}장`, `넓이 ${s.area}㎡ · 약 ${s.kg}kg · 톱날 3mm 어림`, 'total'));
       html += sec(s.mat, '재단 치수: 길이 × 폭 × 두께', rows);
     });
     b.stocks.forEach((s) => {
-      const rows = b.bars.filter((r) => r.m === s.m).map((r) => tr(r.n, `${r.q}개`, `${fmt(r.len)} mm${r.slant ? ' · 비스듬히 (끝을 각도에 맞춰)' : ''}`));
+      const rows = b.bars.filter((r) => r.m === s.m).map((r) => tr(r.n, `${r.q}개`, `${fmt(r.len)} mm${r.slant ? ' · 비스듬히 (끝을 각도에 맞춰)' : ''}${r.taper ? ` · 끝을 가늘게 (${Math.round(r.taper * 100)}%)` : ''}${r.nt ? ` · ${r.nt}` : ''}`));
       rows.push(tr(`원자재 ${s.stock / 1000}m`, `${s.count}본`, `모두 ${(s.total / 1000).toFixed(1)}m · 자투리 ${(s.waste / 1000).toFixed(1)}m · 약 ${s.kg}kg${s.joined ? ` · 원자재보다 긴 것 ${s.joined}개 (이어야 함)` : ''}`, 'total'));
       html += sec(s.mat, `1m에 약 ${s.kgm}kg`, rows);
     });
     if (b.tops.length) html += sec('상판', '길이 × 깊이 × 두께', b.tops.map((t) => tr(`${t.n} · ${t.mat}`, `${t.q}개`, `${fmt(t.l)} × ${fmt(t.w)} × ${fmt(t.t)} mm`)));
     if (b.led) html += sec('전광판', '제품마다 다르니 사양서로 확인', [tr('LED 캐비닛', `${b.led.count}개`, `${b.led.cab.name} mm · ${b.led.cols} × ${b.led.rows}`), tr('화면 무게', `약 ${Math.round(b.led.kgScreen)}kg`), tr('최대 전력', `${(b.led.maxW / 1000).toFixed(1)}kW`, `20A 회로 ${b.led.circuits}개 넘게`)]);
     if (b.lite) html += sec('LED 조명', `${b.lite.text} · 어림`, b.lite.lines.map((l) => tr(l.name, `${l.qty}${l.unit}`, l.note)));
+    if (b.fin.length) html += sec('마감재', '사 오는 것 · 수량은 어림', b.fin.map((x) => tr(x.n, `${x.q.toLocaleString('ko-KR')}${x.u}`, x.note)));
     if (b.hw.length || b.edge) html += sec('철물·부속', '', [...(b.edge ? [tr('엣지 밴딩', `약 ${b.edge}m`, '보이는 마구리 · 여유 10% 더함')] : []), ...b.hw.map((h) => tr(h.n, `${h.q}개`))]);
     html += sec('총계', '', [tr('전체 크기', `${fmt(b.size.w)} × ${fmt(b.size.d)} × ${fmt(b.size.h)} mm`), tr('무게', `약 ${b.kg}kg`, '철물 빼고 · 자재 무게 어림')], ' is-grand');
     // 재료비: 단가를 적으면 합계가 나옴 (단가는 이 기기에 기억)
@@ -503,7 +514,7 @@
             <td><span class="field-box ds-price"><input type="text" inputmode="numeric" data-dprice="${esc(l.key)}" value="${l.price ? l.price.toLocaleString('ko-KR') : ''}" placeholder="단가" autocomplete="off" aria-label="${esc(l.name)} 단가"><span class="field-unit">원</span></span><small class="ds-amt">${l.price ? won(l.amount) : ''}</small></td></tr>`).join('')}
           <tr class="is-total"><th scope="row">재료비 합계</th><td id="dsCostTotal">${c.priced ? won(c.total) : '-'}</td></tr>
         </tbody></table>
-        <p class="props-meta">단가는 원장 한 장·원자재 한 본·상판과 엣지 1m·철물 하나 값입니다 (이 기기에 기억되어 다른 설계에도 쓰임). 인건비·운반비는 견적에서 더하세요.</p>
+        <p class="props-meta">단가는 원장 한 장·원자재 한 본·상판과 엣지 1m·철물 하나·마감재는 적힌 단위(장·개·m·㎡) 하나 값입니다 (이 기기에 기억되어 다른 설계에도 쓰임). 인건비·운반비는 견적에서 더하세요.</p>
       </details>`;
     html += `<div class="btn-row ds-sum-acts"><button type="button" class="btn" data-act="ds-estimate" title="원장·원자재 수와 철물을 견적의 기타 항목으로 넣음 (적어 둔 단가도 함께)">견적에 넣기</button><button type="button" class="btn" data-act="ds-dxf">CAD 도면 (DXF)</button><button type="button" class="btn" data-act="ds-glb" title="다른 3D 프로그램에서 열 수 있는 모델 파일">3D 파일 (GLB)</button></div>
       <p class="props-meta">재단 치수는 맞댐 이음 기준입니다. 원장·원자재 수는 톱날 3mm로 어림한 것이라 결 방향·여유는 따로 보세요.</p>`;
@@ -518,13 +529,14 @@
   /** 부재표를 견적의 기타 항목으로 */
   function toEstimate(el) {
     const b = D().bom(el), P = D().prices(), list = [];
-    const furn = ['cabinet', 'table', 'shelf', 'counter', 'closet', 'kitchen'].includes(el.kind);
+    const furn = ['cabinet', 'table', 'shelf', 'counter', 'closet', 'kitchen', 'treeshelf', 'hexshelf', 'ladder', 'seat'].includes(el.kind);
     const hwKey = (n) => `hw:${n.replace(/\s*\d+mm/, '')}`;
     b.sheets.forEach((s) => list.push({ name: `${el.name} · ${s.mat} 원장`, qty: s.count, unit: '장', trade: furn ? '가구' : '목공', price: P[`sheet:${s.g}`] || 0 }));
     b.stocks.forEach((s) => list.push({ name: `${el.name} · ${s.mat} ${s.stock / 1000}m`, qty: s.count, unit: '본', trade: furn ? '가구' : /각재|구조목/.test(s.mat) ? '목공' : '기타', price: P[`bar:${s.m}`] || 0 }));
     b.tops.forEach((t) => list.push({ name: `${el.name} · ${t.n} ${t.mat}`, qty: Math.round((t.l * t.q) / 100) / 10, unit: 'm', trade: '가구', price: P[`top:${t.mat}`] || 0 }));
     if (b.edge) list.push({ name: `${el.name} · 엣지 밴딩`, qty: b.edge, unit: 'm', trade: '가구', price: P.edge || 0 });
     if (b.led) list.push({ name: `${el.name} · LED 캐비닛 ${b.led.cab.name}`, qty: b.led.count, unit: '개', trade: '기타', price: P[`led:${b.led.cab.id}`] || 0 });
+    b.fin.forEach((x) => list.push({ name: `${el.name} · ${x.n}`, qty: x.q, unit: x.u, trade: x.trade || (furn ? '가구' : '목공'), price: P[`fin:${x.n}`] || 0 }));
     b.hw.forEach((h) => list.push({ name: `${el.name} · ${h.n}`, qty: h.q, unit: '개', trade: furn ? '가구' : '기타', price: P[hwKey(h.n)] || 0 }));
     list.push({ name: `${el.name} · 제작·설치 인건비`, qty: 1, unit: '식', trade: furn ? '가구' : '기타' });
     const n = App.estimate.putExtras(`design:${el.id}`, list);
@@ -696,10 +708,32 @@
   const shownViews = () => { const v = viewNow(); return v === 'all' ? ORTHO : ORTHO.includes(v) ? [v] : []; };
   /** 고른 부재의 손잡이: [{ view, kind: 'box'(sa, sb: 그 축의 아래(−1)·위(1) 끝을 움직임, 0은 그대로) | 'end'(end: 'a'|'b'), x, y(종이) }].
       화면에서 얇은 쪽(18mm 판의 두께 따위)은 손잡이를 빼서 손가락으로 잡기 쉽게 */
+  const FACE_VIEW = { y: 'front', z: 'top', x: 'side' }; // 그 축을 마주 보는 그림
   function handlesOf(el) {
     const q = sel && el && el.kind !== 'model' ? userParts(el).find((x) => x.id === sel) : null;
-    if (!q || q.s === 'poly' || q.s === 'arc' || App.ui.tool !== 'dselect') return [];
+    if (!q || q.s === 'arc' || App.ui.tool !== 'dselect') return [];
     const L = DD().layout(el), min = (App.pointerTouch ? 40 : 24) / App.plan.view.scale, out = [];
+    if (q.s === 'poly') { // 다각형: 윤곽이 놓인 면을 마주 보는 그림에서 꼭짓점(끌어 옮김)과 변 가운데(끌면 꼭짓점이 하나 생김)
+      const view = FACE_VIEW[q.ax] || 'front';
+      if (!Array.isArray(q.pts) || q.pts.length > 16 || !shownViews().includes(view)) return [];
+      const [ku, kv] = D().planeOf(q), lo = [q.x, q.y, q.z], P = q.pts.map(([u, v]) => [lo[ku] + u, lo[kv] + v]);
+      P.forEach((pt, i) => { const p = DD().paperOf(L, view, pt[0], pt[1]); out.push({ view, kind: 'vtx', i, x: p.x, y: p.y }); });
+      if (P.length < 16) P.forEach((pt, i) => {
+        const r = P[(i + 1) % P.length];
+        if (Math.hypot(r[0] - pt[0], r[1] - pt[1]) < min * 2.4) return; // 짧은 변에는 두지 않음 (꼭짓점과 겹쳐 잡기 어려움)
+        const p = DD().paperOf(L, view, (pt[0] + r[0]) / 2, (pt[1] + r[1]) / 2);
+        out.push({ view, kind: 'mid', i, x: p.x, y: p.y });
+      });
+      return out;
+    }
+    if (D().tilted(q)) { // 기울인 판: 돌리는 손잡이 하나 (그 축을 마주 보는 그림에서, 판의 긴 쪽 끝 바깥에)
+      const view = FACE_VIEW[q.ra];
+      if (!shownViews().includes(view)) return [];
+      const [ku, kv] = D().PLANE[q.ra], lo = [q.x, q.y, q.z], sz = [q.w, q.d, q.h], cu = lo[ku] + sz[ku] / 2, cv = lo[kv] + sz[kv] / 2;
+      const longU = sz[ku] >= sz[kv], rr = (longU ? sz[ku] : sz[kv]) / 2 + (App.pointerTouch ? 34 : 24) / App.plan.view.scale, a = (q.rd * Math.PI) / 180 + (longU ? 0 : Math.PI / 2);
+      const p = DD().paperOf(L, view, cu + rr * Math.cos(a), cv + rr * Math.sin(a)), c = DD().paperOf(L, view, cu, cv);
+      return [{ view, kind: 'rot', x: p.x, y: p.y, cx: c.x, cy: c.y }];
+    }
     shownViews().forEach((view) => {
       const { ha, va } = axesOf(view);
       if (q.s === 'bar') { ['a', 'b'].forEach((end) => { const p = DD().paperOf(L, view, q[end][ha], q[end][va]); out.push({ view, kind: 'end', end, x: p.x, y: p.y }); }); return; }
@@ -765,7 +799,8 @@
     }
     const q = userParts(el).find((x) => x.id === lab.id);
     if (!q) { App.ui.toast('값으로 만든 부재입니다. 크기·자리는 속성의 값에서 바꾸거나 ‘부재로 풀기’ 한 뒤 고치세요.'); return; }
-    if (lab.key === 'size' && (q.s === 'poly' || q.s === 'arc')) { App.ui.toast('곡선 부재는 크기를 바꿀 수 없습니다. 자리(떨어진 거리)만 고칠 수 있습니다.'); return; }
+    if (lab.key === 'size' && (q.s === 'poly' || q.s === 'arc')) { App.ui.toast(q.s === 'poly' ? '다각형은 꼭짓점을 끌거나 속성의 크기 칸에서 고칩니다. 여기서는 자리(떨어진 거리)만 고칠 수 있습니다.' : '곡선 부재는 크기를 바꿀 수 없습니다. 자리(떨어진 거리)만 고칠 수 있습니다.'); return; }
+    if (lab.key === 'size' && D().tilted(q)) { App.ui.toast('기울인 판의 크기는 속성의 크기 칸(재단 치수)에서 고칩니다. 여기서는 자리(떨어진 거리)만 고칠 수 있습니다.'); return; }
     const nm = AXNAME[lab.view][lab.ax], end = lab.ax === 0 ? (lab.view === 'side' ? ['앞 끝', '뒤 끝'] : ['왼쪽 끝', '오른쪽 끝']) : lab.view === 'top' ? ['앞 끝', '뒤 끝'] : ['아래 끝', '위 끝'];
     const title = lab.key === 'size' ? `부재 ${nm}` : lab.key === 'lo' ? `${end[0]}에서 떨어진 거리` : `${end[1]}까지 남는 거리`;
     const v = await askNumber(title, lab.v, lab.key === 'size' ? `${end[0]}은 그대로 두고 늘이거나 줄입니다. 1200-36 처럼 셈도 됩니다.` : '부재 크기는 그대로 두고 옮깁니다. 1200-36 처럼 셈도 됩니다.');
@@ -794,6 +829,18 @@
     setPart(el, q.id, moved(q, sh), label);
   }
 
+  /** 꼭짓점을 끈 뒤: 이웃 점과 3mm 안으로 겹치거나 두 이웃을 잇는 선 위(1.5mm 안)에 놓였으면 그 점을 없앰 (셋은 남김) */
+  function tidyPoly(g) {
+    const el = App.doc.get(g.el.id), q = el && userParts(el).find((x) => x.id === g.id);
+    if (!q || q.s !== 'poly' || q.pts.length <= 3) return;
+    const n = q.pts.length, i = g.h.i, p = q.pts[i], a = q.pts[(i + n - 1) % n], b = q.pts[(i + 1) % n];
+    const near = Math.min(Math.hypot(p[0] - a[0], p[1] - a[1]), Math.hypot(p[0] - b[0], p[1] - b[1])), l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    const off = Math.abs((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])) / l, t = ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / (l * l);
+    if (!(near < 3 || (off < 1.5 && t > 0 && t < 1))) return;
+    const [ku, kv, ka] = D().planeOf(q), lo = [q.x, q.y, q.z], abs = q.pts.filter((_, k) => k !== i).map(([u, v]) => [lo[ku] + u, lo[kv] + v]);
+    const P = D().polyOn(q.ax || 'y', q.n, q.m, abs, lo[ka], [q.w, q.d, q.h][ka]);
+    App.doc.update(el.id, { parts: userParts(el).map((x) => (x.id === q.id ? { ...x, x: P.x, y: P.y, z: P.z, w: P.w, d: P.d, h: P.h, pts: P.pts } : x)) });
+  }
   let cycleTip = false;
   let closeShow = () => {};
   /** 접어 둔 휴대폰 화면: 위 막대에서 고른 뒤 막대를 닫음 */
@@ -862,7 +909,26 @@
         render(); return;
       }
       let next;
-      if (g.kind === 'box') { // 모서리·변을 끌어 크기
+      if (g.kind === 'rot') { // 기울인 판 돌리기: 가운데에서 본 각도가 바뀐 만큼 (5°씩, Alt는 1°씩)
+        const ang = (pt) => Math.atan2(-(pt.y - g.h.cy), pt.x - g.h.cx);
+        let rd = o.rd + ((ang(ev.world) - ang(this.press.world)) * 180) / Math.PI;
+        rd = ev.alt ? Math.round(rd) : Math.round(rd / 5) * 5;
+        rd = ((((rd + 180) % 360) + 360) % 360) - 180;
+        next = { rd };
+        g.text = Math.abs(rd) < 0.05 ? '기울기 0° (곧게)' : `기울기 ${fmt(rd)}°`;
+      } else if (g.kind === 'vtx' || g.kind === 'mid') { // 다각형 꼭짓점 (변 가운데를 끌면 그 자리에 꼭짓점이 생김)
+        let base = o;
+        if (g.kind === 'mid') {
+          const pts = o.pts.map((p) => p.slice()), i = g.h.i, a = pts[i], b = pts[(i + 1) % pts.length];
+          pts.splice(i + 1, 0, [r1((a[0] + b[0]) / 2), r1((a[1] + b[1]) / 2)]);
+          base = g.orig = { ...o, pts }; g.kind = 'vtx'; g.h = { ...g.h, kind: 'vtx', i: i + 1 };
+        }
+        const [ku, kv, ka] = D().planeOf(base), lo = [base.x, base.y, base.z], abs = base.pts.map(([u, v]) => [lo[ku] + u, lo[kv] + v]), i = g.h.i;
+        abs[i] = [r1(snap1(g.el, g.id, ku, abs[i][0] + du, step, tol, ev.alt, guides)), r1(snap1(g.el, g.id, kv, abs[i][1] + dv, step, tol, ev.alt, guides))];
+        const P = D().polyOn(base.ax || 'y', base.n, base.m, abs, lo[ka], [base.w, base.d, base.h][ka]);
+        next = { x: P.x, y: P.y, z: P.z, w: P.w, d: P.d, h: P.h, pts: P.pts };
+        g.text = `꼭짓점 ${fmt(abs[i][0] - lo[ku])}, ${fmt(abs[i][1] - lo[kv])}`;
+      } else if (g.kind === 'box') { // 모서리·변을 끌어 크기
         next = {};
         [[ha, du, g.h.sa], [va, dv, g.h.sb]].forEach(([ax, d, sg]) => {
           if (!sg) return;
@@ -901,7 +967,12 @@
     up(ev) {
       const g = this.drag, press = this.press, lab = this.label;
       this.pan = null; this.drag = null; this.press = null; this.label = null;
-      if (g && g.started) { steady(() => { DD().freeze(null); App.doc.commit(); }); if (g.kind === 'size') formKey = ''; refreshPanes(); keepSoon(true); render(); return; }
+      if (g && g.started) {
+        if (g.kind === 'vtx') tidyPoly(g); // 이웃 점에 겹치거나 한 줄에 놓인 꼭짓점은 없앰
+        steady(() => { DD().freeze(null); App.doc.commit(); });
+        if (g.kind === 'size' || g.kind === 'rot' || g.kind === 'vtx') formKey = '';
+        refreshPanes(); keepSoon(true); render(); return;
+      }
       if (!press || dragged(ev, press)) { this.cellTap = null; return; }
       if (lab) { editDim(lab); return; }
       if (g && g.kind !== 'move') return; // 손잡이를 눌렀다 뗌: 그대로
@@ -959,7 +1030,19 @@
           ctx.beginPath(); ctx.moveTo(-a, 0); ctx.lineTo(a, 0); ctx.moveTo(a - a * 0.6, -a * 0.6); ctx.lineTo(a, 0); ctx.lineTo(a - a * 0.6, a * 0.6);
           ctx.moveTo(-a + a * 0.6, -a * 0.6); ctx.lineTo(-a, 0); ctx.lineTo(-a + a * 0.6, a * 0.6);
           ctx.lineWidth = 1.8 * px; ctx.lineCap = 'round'; ctx.stroke();
-        } else { // 부재 크기·막대 끝: 흰 점에 주황 테
+        } else if (k.kind === 'rot') { // 돌리기: 가운데에서 이어진 가는 선 끝의 주황 동그라미(휜 화살)
+          const r = (touch ? 12 : 9) * px;
+          ctx.beginPath(); ctx.moveTo(k.cx, k.cy); ctx.lineTo(k.x, k.y); ctx.strokeStyle = 'rgba(232,89,12,0.55)'; ctx.lineWidth = 1.2 * px; ctx.setLineDash([4 * px, 3 * px]); ctx.stroke(); ctx.setLineDash([]);
+          ctx.beginPath(); ctx.arc(k.x, k.y, r, 0, Math.PI * 2); ctx.fillStyle = '#e8590c'; ctx.fill(); ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2 * px; ctx.stroke();
+          const a1 = Math.PI * 0.35, rr = r * 0.5, ex = k.x + rr * Math.cos(a1), ey = k.y + rr * Math.sin(a1);
+          ctx.beginPath(); ctx.arc(k.x, k.y, rr, -Math.PI * 0.95, a1); ctx.lineWidth = 1.7 * px; ctx.lineCap = 'round'; ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(ex - r * 0.34, ey - r * 0.02); ctx.lineTo(ex, ey); ctx.lineTo(ex + r * 0.12, ey - r * 0.36); ctx.stroke();
+        } else if (k.kind === 'mid') { // 변 가운데: 작은 네모 (끌면 꼭짓점이 생김)
+          const r = (touch ? 5.5 : 4) * px;
+          ctx.beginPath(); ctx.rect(k.x - r, k.y - r, r * 2, r * 2);
+          ctx.fillStyle = 'rgba(255,255,255,0.92)'; ctx.fill();
+          ctx.lineWidth = 1.5 * px; ctx.strokeStyle = '#e8590c'; ctx.stroke();
+        } else { // 부재 크기·막대 끝·꼭짓점: 흰 점에 주황 테
           const r = (touch ? 8 : 5.5) * px;
           ctx.beginPath(); ctx.arc(k.x, k.y, r, 0, Math.PI * 2);
           ctx.fillStyle = '#ffffff'; ctx.fill();
@@ -1106,8 +1189,23 @@
   function rotateInView() {
     const el = cur(), q = curPart();
     if (!el || !q) return false;
-    if (q.s === 'poly' || q.s === 'arc') { App.ui.toast('곡선 부재는 돌릴 수 없습니다.'); return false; }
+    if (q.s === 'arc') { App.ui.toast('휘는 띠는 돌릴 수 없습니다.'); return false; }
     const { ha, va } = axesOf(viewNow());
+    if (D().tilted(q)) { // 기울인 판: 그 축을 마주 보는 그림에서 90° 더
+      const [ku, kv] = D().PLANE[q.ra];
+      if (ku !== ha || kv !== va) { App.ui.toast(`기울인 판은 ${{ y: '정면', z: '평면', x: '측면' }[q.ra]}도에서 돌립니다.`); return false; }
+      let rd = q.rd + 90; if (rd > 180) rd -= 360;
+      setPart(el, q.id, { rd }, '부재 돌리기');
+      return true;
+    }
+    if (q.s === 'poly') { // 다각형: 윤곽이 놓인 면에서 가운데를 축으로 90°
+      const [ku, kv, ka] = D().planeOf(q);
+      if (ku !== ha || kv !== va) { App.ui.toast(`다각형은 ${{ y: '정면', z: '평면', x: '측면' }[q.ax || 'y']}도에서 돌립니다.`); return false; }
+      const lo = [q.x, q.y, q.z], sz = [q.w, q.d, q.h], cu = lo[ku] + sz[ku] / 2, cv = lo[kv] + sz[kv] / 2;
+      const abs = q.pts.map(([u, v]) => [cu - (lo[kv] + v - cv), cv + (lo[ku] + u - cu)]), P = D().polyOn(q.ax || 'y', q.n, q.m, abs, lo[ka], sz[ka]);
+      setPart(el, q.id, { x: P.x, y: P.y, z: P.z, w: P.w, d: P.d, h: P.h, pts: P.pts }, '부재 돌리기');
+      return true;
+    }
     if (q.s === 'bar') { // 시작 끝은 그대로, 위(또는 오른쪽)로 서게
       const du = q.b[ha] - q.a[ha], dv = q.b[va] - q.a[va];
       let ru = -dv, rv = du;
@@ -1473,7 +1571,7 @@
     const stray = !q && !cell ? strays(el) : null;
     const blank = !q && !cell && el.kind === 'free' && !D().build(el).parts.some((x) => !x.halo); // 아직 아무것도 없는 자유 설계: 통부터 만들 수 있게
     const open = addOpen == null ? (tight ? blank : el.kind === 'free') : addOpen;
-    const key = q ? `${el.id}|${q.id}|${user ? 'u' : 'g'}|${v}|${step}|${q.s}|${q.n}|${q.mv || ''}|${compact}|${barOpen}|${top3d}`
+    const key = q ? `${el.id}|${q.id}|${user ? 'u' : 'g'}|${v}|${step}|${q.s}|${q.n}|${q.mv || ''}|${compact}|${barOpen}|${top3d}|${D().tilted(q) ? 't' : ''}|${q.role}`
       : cell ? `${el.id}|cell|${cell.x.join()}|${cell.z.join()}|${cellKind}|${compact}` : `${el.id}|none|${open}|${el.kind === 'free'}|${compact}|${stray ? stray.count : 0}|${blank}|${tight}`;
     // 접어 둔 휴대폰 화면: 고른 것이 있거나 넣기 줄을 폈으면 아래 줄을 이 막대가 차지함 (도구·화면 맞춤 단추는 잠깐 숨음)
     if (stageEl) stageEl.classList.toggle('has-dsq', !!(q || cell || open));
@@ -1486,14 +1584,14 @@
       bar.classList.toggle('is-compact', compact);
       bar.classList.toggle('is-open', !!(q && user && barOpen));
       if (q && user) {
-        const dp = top3d ? DEPTH.top : DEPTH[v] || DEPTH.front, curved = q.s === 'poly' || q.s === 'arc';
+        const dp = top3d ? DEPTH.top : DEPTH[v] || DEPTH.front, curved = q.s === 'poly' || q.s === 'arc', tilt = D().tilted(q);
         bar.innerHTML = `
           <div class="ds-q-row ds-q-main">
             <button type="button" class="btn ds-q-name" data-dq="edit" title="이름·자재·크기·자리를 숫자로 (속성 칸)"><b>${esc(q.n || '부재')}</b><small id="dsQSize">${esc(sizeText)}</small></button>
-            ${curved ? '' : '<button type="button" class="btn" data-dq="rot" title="지금 보는 면에서 90° 돌리기 (세우기·눕히기)">90°</button>'}
+            ${q.s === 'arc' ? '' : '<button type="button" class="btn" data-dq="rot" title="지금 보는 면에서 90° 돌리기 (세우기·눕히기)">90°</button>'}
             <button type="button" class="btn" data-dq="dup" title="옆이나 위에 하나 더 (Ctrl+D)">복제</button>
             <button type="button" class="btn btn-danger" data-dq="del" title="이 부재 지우기 (Del)">삭제</button>
-            <button type="button" class="btn ds-q-morebtn" data-dq="more" aria-expanded="${barOpen}" aria-label="${barOpen ? '접기' : '더 보기: 조금씩 옮기기 · 여러 개 · 자르기 · 꺾기 · 둥글게'}" title="조금씩 옮기기 · 여러 개 · 자르기 · 꺾기 · 둥글게">${barOpen ? '접기' : '더보기'}</button>
+            <button type="button" class="btn ds-q-morebtn" data-dq="more" aria-expanded="${barOpen}" aria-label="${barOpen ? '접기' : '더 보기: 조금씩 옮기기 · 여러 개 · 자르기 · 꺾기 · 모양 · 기울기'}" title="조금씩 옮기기 · 여러 개 · 자르기 · 꺾기 · 모양(둥글게·다각형) · 기울기 · 테이퍼">${barOpen ? '접기' : '더보기'}</button>
           </div>
           <div class="ds-q-row ds-q-extra ds-q-nudge">
             <button type="button" class="btn ds-q-sq" data-dq="nudge" data-d="-1,0" aria-label="왼쪽으로" title="왼쪽으로 (←)">←</button>
@@ -1505,11 +1603,13 @@
             <button type="button" class="btn ds-q-step" data-dq="step" title="화살표 한 번에 옮기는 거리 (누르면 바뀜)">${step}mm</button>
           </div>
           <div class="ds-q-row ds-q-extra ds-q-ops">
-            ${q.role === 'panel' && !curved && q.s !== 'bar' ? `<button type="button" class="btn ds-q-mv" data-dq="move" aria-pressed="${!!q.mv}" title="이 판을 문(경첩 방향)·서랍으로 정함 — 3D 보기에서 열립니다">문·서랍</button>` : ''}
+            ${q.role === 'panel' && !curved && !tilt && q.s !== 'bar' ? `<button type="button" class="btn ds-q-mv" data-dq="move" aria-pressed="${!!q.mv}" title="이 판을 문(경첩 방향)·서랍으로 정함 — 3D 보기에서 열립니다">문·서랍</button>` : ''}
             <button type="button" class="btn" data-dq="array" title="같은 간격으로 여러 개 (선반 여러 단)">여러 개</button>
-            <button type="button" class="btn" data-dq="cut" title="한 방향으로 여러 조각으로">자르기</button>
-            <button type="button" class="btn" data-dq="bend" title="정한 자리에서 끝 쪽을 꺾어 ㄱ자로">꺾기</button>
-            <button type="button" class="btn" data-dq="round" title="원·타원으로, 모서리만 둥글게, 네모로 되돌리기">둥글게</button>
+            ${curved || tilt ? '' : `<button type="button" class="btn" data-dq="cut" title="한 방향으로 여러 조각으로">자르기</button>
+            <button type="button" class="btn" data-dq="bend" title="정한 자리에서 끝 쪽을 꺾어 ㄱ자로">꺾기</button>`}
+            ${q.s === 'bar' || q.s === 'arc' ? '' : '<button type="button" class="btn" data-dq="shape" title="둥글게(원·타원·모서리 R) · 사다리꼴·삼각형·육각형 같은 다각형 · 네모로 되돌리기">모양</button>'}
+            ${q.s === 'box' ? `<button type="button" class="btn" data-dq="tilt" aria-pressed="${tilt}" title="가운데를 축으로 비스듬히 (사선 선반·기운 등받이) — 재단 치수는 그대로">기울기</button>` : ''}
+            ${q.role === 'bar' && q.s !== 'rnd' ? `<button type="button" class="btn" data-dq="taper" aria-pressed="${q.tp > 0 && q.tp < 1}" title="막대 한쪽 끝을 가늘게 (테이퍼 다리)">테이퍼</button>` : ''}
           </div>`;
       } else if (q) {
         bar.innerHTML = `
@@ -1578,6 +1678,9 @@
       case 'cut': return cutPart();
       case 'bend': return bendPart();
       case 'round': return roundPart();
+      case 'shape': return shapePart();
+      case 'tilt': return tiltPart();
+      case 'taper': return taperPart();
       case 'move': return movePart();
       case 'dup': return dupPart();
       case 'array': return arrayPart();
@@ -1604,7 +1707,12 @@
   /** 부재 하나를 여러 개로 바꿈 (첫 조각은 원래 id를 이어받아 고른 채로) */
   function replacePart(el, q, pieces, label) {
     const made = pieces.map((p, i) => ({ ...JSON.parse(JSON.stringify(q)), ...p, id: i === 0 ? q.id : uid() }));
-    made.forEach((p) => { if (p.s !== 'rnd') { delete p.ax; delete p.r; delete p.full; } else if (!p.full) delete p.full; });
+    made.forEach((p) => {
+      if (p.s !== 'rnd') { if (p.s !== 'poly' && p.s !== 'arc') delete p.ax; delete p.r; delete p.full; } else if (!p.full) delete p.full;
+      if (p.s !== 'poly' && p.s !== 'arc') { delete p.pts; delete p.pg; }
+      if (p.s !== 'box') { delete p.ra; delete p.rd; }
+      Object.keys(p).forEach((k) => { if (p[k] === undefined) delete p[k]; });
+    });
     const list = [];
     userParts(el).forEach((x) => { if (x.id === q.id) list.push(...made); else list.push(x); });
     patch(el, label, { parts: list }, true);
@@ -1616,7 +1724,8 @@
   async function cutPart() {
     const el = cur(), q = curPart();
     if (!el || !q) { App.ui.toast('자를 부재를 먼저 고르세요 (직접 넣은 부재).'); return null; }
-    if (q.s === 'rnd' || q.s === 'poly' || q.s === 'arc') { App.ui.toast('둥근·곡선 부재는 자를 수 없습니다. ‘둥글게 → 네모로 되돌리기’ 한 뒤 자르세요.'); return null; }
+    if (q.s === 'rnd' || q.s === 'poly' || q.s === 'arc') { App.ui.toast('둥근·곡선·다각형 부재는 자를 수 없습니다. ‘모양 → 네모로 되돌리기’ 한 뒤 자르세요.'); return null; }
+    if (D().tilted(q)) { App.ui.toast('기울인 판은 자를 수 없습니다. ‘기울기’를 0°로 한 뒤 자르고 다시 기울이세요.'); return null; }
     const bar = q.s === 'bar', len0 = bar ? D().lenOf(q) : null;
     let ax = bar ? 'L' : String(longAx(q));
     const lenOfAx = (a) => (a === 'L' ? len0 : sizesOf(q)[+a]);
@@ -1652,7 +1761,7 @@
   async function bendPart() {
     const el = cur(), q = curPart();
     if (!el || !q) { App.ui.toast('꺾을 부재를 먼저 고르세요 (직접 넣은 부재).'); return null; }
-    if (q.s === 'rnd' || q.s === 'poly' || q.s === 'arc') { App.ui.toast('둥근·곡선 부재는 꺾을 수 없습니다.'); return null; }
+    if (q.s === 'rnd' || q.s === 'poly' || q.s === 'arc' || D().tilted(q)) { App.ui.toast('둥근·곡선·다각형·기울인 부재는 꺾을 수 없습니다.'); return null; }
     const bar = q.s === 'bar', L = bar ? null : longAx(q), len = bar ? D().lenOf(q) : sizesOf(q)[L];
     const u = bar ? q.b.map((v, i) => (v - q.a[i]) / len) : null;
     const dirs = Object.keys(DIRN).filter((key) => { const k = +key[0]; if (!bar) return k !== L; return Math.abs(u[k]) < 0.95; }); // 막대와 나란한 쪽은 뺌
@@ -1688,7 +1797,7 @@
     const el = cur(), q = curPart();
     if (!el || !q) { App.ui.toast('문·서랍으로 정할 판을 먼저 고르세요 (직접 넣은 부재).'); return null; }
     const built = D().build(el).parts.find((x) => x.id === q.id);
-    if (!built || built.role !== 'panel' || q.s === 'bar' || q.s === 'poly' || q.s === 'arc') { App.ui.toast('판만 문·서랍으로 정할 수 있습니다 (막대·곡선 부재는 안 됩니다).'); return null; }
+    if (!built || built.role !== 'panel' || q.s === 'bar' || q.s === 'poly' || q.s === 'arc' || D().tilted(q)) { App.ui.toast('판만 문·서랍으로 정할 수 있습니다 (막대·곡선·기울인 부재는 안 됩니다).'); return null; }
     // 몸통(다른 부재들)의 앞면과 견줘, 이 판이 정면을 보는 판인데 뒤쪽에 있으면 앞으로 옮길지 물어봄
     const others = userParts(el).filter((x) => x.id !== q.id && x.s !== 'bar' && Number.isFinite(x.y) && Number.isFinite(x.d));
     const front = others.length ? Math.min(...others.map((x) => x.y)) : null, back = others.length ? Math.max(...others.map((x) => x.y + x.d)) : null;
@@ -1718,11 +1827,140 @@
     App.ui.toast(mv === 'dl' || mv === 'dr' ? `문으로 정했습니다 (${mv === 'dl' ? '왼쪽' : '오른쪽'} 경첩)${toFront ? ' — 몸통 앞으로 옮겼습니다' : ''}. 3D 보기에서 ‘문 열기’로 열어 보세요.` : mv === 'df' ? `서랍 앞판으로 정했습니다${toFront ? ' — 몸통 앞으로 옮겼습니다' : ''}. 3D 보기에서 ‘서랍 열기’로 열어 보세요.` : mv === 'dw' ? '서랍 통으로 정했습니다 (앞판과 함께 나옵니다).' : '움직이지 않는 판으로 되돌렸습니다.');
     return mv;
   }
+  /** 기울이기: 고른 판·각재를 가운데를 축으로 비스듬히 (사선 선반·기운 등받이·비스듬한 칸막이). 재단 치수(w·d·h)는 그대로 */
+  async function tiltPart() {
+    const el = cur(), q = curPart();
+    if (!el || !q) { App.ui.toast('기울일 판을 먼저 고르세요 (직접 넣은 부재).'); return null; }
+    if (q.s !== 'box') { App.ui.toast(q.s === 'bar' ? '비스듬한 막대는 양 끝 점을 끌어 기울입니다.' : '둥근·곡선·다각형 부재는 기울일 수 없습니다 (네모 판·각재만).'); return null; }
+    const v = viewNow();
+    let ra = D().tilted(q) ? q.ra : v === 'top' ? 'z' : v === 'side' ? 'x' : 'y';
+    const now = D().tilted(q) ? q.rd : 0, CH = [-60, -45, -30, -15, 0, 15, 30, 45, 60];
+    const r = await App.ui.dialog({
+      title: `기울이기 — ${q.n || '부재'}`,
+      html: `<div class="field"><span class="field-label">어디서 보고 돌릴지</span>${segHtml('dsTiltAx', [['y', '정면에서'], ['z', '위에서'], ['x', '옆에서']], ra)}</div>
+        ${numField('dsTiltDeg', '기울기 (반시계가 +, 0이면 곧게)', now || 30, '°')}
+        <div class="ds-chips" id="dsTiltCh">${CH.map((d) => `<button type="button" class="chip" data-deg="${d}">${d > 0 ? '+' : ''}${d}°</button>`).join('')}</div>
+        <p class="props-meta">판의 <b>가운데를 축으로</b> 돕니다. 폭·깊이·높이는 재단 치수 그대로라 부재표에는 원래 크기와 ‘기울여 붙임 ○°’가 나옵니다. 기울인 뒤에는 그 그림에서 주황 <b>돌리기 점</b>을 끌어 각도를 바꿀 수 있습니다.</p>`,
+      actions: [{ id: 'cancel', label: '취소' }, { id: 'ok', label: '기울이기', primary: true }],
+      onOpen(body) {
+        segOn(body, 'dsTiltAx', (x) => { ra = x; });
+        body.querySelector('#dsTiltCh').addEventListener('click', (e) => { const b = e.target.closest('[data-deg]'); if (b) body.querySelector('#dsTiltDeg').value = b.dataset.deg; });
+      },
+    });
+    if (r.id !== 'ok') return null;
+    let rd = calc(r.body.querySelector('#dsTiltDeg').value);
+    if (!Number.isFinite(rd)) { App.ui.toast('각도를 숫자로 넣어 주세요.'); return null; }
+    rd = ((((rd + 180) % 360) + 360) % 360) - 180;
+    const on = Math.abs(rd) > 0.05;
+    setPart(el, q.id, on ? { ra, rd: Math.round(rd * 10) / 10, mv: undefined, mx: undefined, mo: undefined } : { ra: undefined, rd: undefined }, on ? '부재 기울이기' : '기울기 없애기');
+    formKey = ''; quickKey = '';
+    refreshPanes(); renderQuick(); render();
+    if (on && ORTHO.includes(v) && FACE_VIEW[ra] !== v) App.ui.toast(`${{ y: '정면', z: '평면', x: '측면' }[ra]}도에서 보면 기운 모습과 돌리기 점이 보입니다.`);
+    return on ? rd : 0;
+  }
+  /** 모양: 판의 넓은 면을 둥글게(원·타원·모서리 R) 또는 다각형(사다리꼴·삼각형·육각형 …)으로, 또는 네모로 되돌림.
+      다각형은 얇은 쪽을 뚫고 가는 축(ax)의 판이 됨 — 상판이면 위에서 본 모양, 옆판이면 옆에서 본 모양 */
+  const POLY_SHAPES = [['trap', '사다리꼴', '윗변 양쪽을 들임'], ['slope', '한쪽 사선', '윗변 한쪽만 들임'], ['para', '평행사변형', '윗변을 옆으로 밂'], ['tri', '삼각형', '직각 삼각 (보강판·받침)'],
+    ['cham', '모서리 따기', '네 구석을 비스듬히'], ['hex', '육각형', '둘러싼 네모 안에'], ['oct', '팔각형', '둘러싼 네모 안에'], ['house', '집 모양', '윗변 가운데가 뾰족'], ['notch', 'ㄱ자 따내기', '한 구석을 네모로']];
+  /** 모양의 꼭짓점 (u 0~U, v 0~V; a: 들이는 길이·따내는 폭, b: 따내는 높이) */
+  function shapePts(kind, U, V, a, b) {
+    switch (kind) {
+      case 'trap': return [[0, 0], [U, 0], [U - a, V], [a, V]];
+      case 'slope': return [[0, 0], [U, 0], [U, V], [a, V]];
+      case 'para': return [[0, 0], [U - a, 0], [U, V], [a, V]];
+      case 'tri': return [[0, 0], [U, 0], [0, V]];
+      case 'cham': return [[a, 0], [U - a, 0], [U, a], [U, V - a], [U - a, V], [a, V], [0, V - a], [0, a]];
+      case 'hex': return [[0, V / 2], [U / 4, 0], [(3 * U) / 4, 0], [U, V / 2], [(3 * U) / 4, V], [U / 4, V]];
+      case 'oct': { const c = Math.min(U, V) * 0.2929; return [[c, 0], [U - c, 0], [U, c], [U, V - c], [U - c, V], [c, V], [0, V - c], [0, c]]; }
+      case 'house': return [[0, 0], [U, 0], [U, V - a], [U / 2, V], [0, V - a]];
+      case 'notch': return [[0, 0], [U, 0], [U, V - b], [U - a, V - b], [U - a, V], [0, V]];
+      default: return [[0, 0], [U, 0], [U, V], [0, V]];
+    }
+  }
+  async function shapePart() {
+    const el = cur(), q = curPart();
+    if (!el || !q) { App.ui.toast('모양을 바꿀 판을 먼저 고르세요 (직접 넣은 부재).'); return null; }
+    if (q.s === 'bar' || q.s === 'arc') { App.ui.toast('막대·휘는 띠는 모양을 바꿀 수 없습니다.'); return null; }
+    const built = D().build(el).parts.find((x) => x.id === q.id), sheetLike = built && built.role === 'panel';
+    if (!sheetLike || D().tilted(q)) return D().tilted(q) ? (App.ui.toast('기울인 판은 ‘기울기’를 0°로 한 뒤에 모양을 바꾸세요.'), null) : roundPart(); // 각재·상판·기기는 둥글게만
+    const z = sizesOf(q), ka = q.s === 'poly' ? D().planeOf(q)[2] : z.indexOf(Math.min(...z)), ax = 'xyz'[ka], [ku, kv] = D().PLANE[ax], U = z[ku], V = z[kv];
+    const NEED = { trap: 'a', slope: 'a', para: 'a', cham: 'a', house: 'a', notch: 'ab' };
+    let kind = 'trap';
+    const defA = () => r1(kind === 'house' ? V * 0.25 : kind === 'notch' ? U * 0.4 : kind === 'cham' ? Math.min(U, V) * 0.15 : U * 0.15);
+    const back = q.s === 'poly' || q.s === 'rnd';
+    const r = await App.ui.dialog({
+      title: `모양 — ${q.n || '부재'}`,
+      html: `<div class="ds-shapes" role="radiogroup" id="dsShape">
+          <button type="button" class="btn ds-shape" role="radio" data-v="round" aria-checked="false"><b>둥글게</b><small>원·타원 · 모서리 R</small></button>
+          ${POLY_SHAPES.map(([v, t, sub]) => `<button type="button" class="btn ds-shape" role="radio" data-v="${v}" aria-checked="${v === kind}"><b>${t}</b><small>${sub}</small></button>`).join('')}
+          ${back ? '<button type="button" class="btn ds-shape" role="radio" data-v="box" aria-checked="false"><b>네모로</b><small>되돌리기</small></button>' : ''}
+        </div>
+        <div class="field-grid">${numField('dsShapeA', '들이는 길이', defA())}${numField('dsShapeB', '따내는 높이', r1(V * 0.4))}</div>
+        <div class="ds-shape-flips"><label class="check-row"><input type="checkbox" id="dsShapeFu"><span>좌우 뒤집기</span></label><label class="check-row"><input type="checkbox" id="dsShapeFv"><span>위아래 뒤집기</span></label></div>
+        <p class="props-meta">이 판의 넓은 면(${fmt(U)} × ${fmt(V)})을 그 모양으로 자릅니다 — ${{ y: '정면도', z: '평면도', x: '측면도' }[ax]}에서 보입니다. 바꾼 뒤에는 그 그림에서 <b>꼭짓점을 끌어</b> 마음대로 고칠 수 있고, 부재표에는 둘러싼 네모 크기와 ‘다각형’이 나옵니다.</p>`,
+      actions: [{ id: 'cancel', label: '취소' }, { id: 'ok', label: '바꾸기', primary: true }],
+      onOpen(body) {
+        const A = body.querySelector('#dsShapeA'), B = body.querySelector('#dsShapeB'), box = body.querySelector('#dsShape');
+        const sync = () => { const need = NEED[kind] || ''; A.disabled = !need.includes('a'); B.disabled = !need.includes('b'); A.closest('.field').querySelector('.field-label').textContent = kind === 'notch' ? '따내는 폭' : kind === 'house' ? '지붕 높이' : '들이는 길이'; };
+        box.addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (!b) return; kind = b.dataset.v; box.querySelectorAll('[data-v]').forEach((x) => x.setAttribute('aria-checked', String(x === b))); A.value = defA(); sync(); });
+        sync();
+      },
+    });
+    if (r.id !== 'ok') return null;
+    if (kind === 'round') { if (q.s === 'poly') { App.ui.toast('다각형은 먼저 ‘네모로’ 되돌린 뒤 둥글게 하세요.'); return null; } return roundPart(); }
+    const lo = [q.x, q.y, q.z];
+    if (kind === 'box') return replacePart(el, q, [{ s: 'box', x: q.x, y: q.y, z: q.z, w: q.w, d: q.d, h: q.h, pts: undefined, pg: undefined, ax: undefined, t: undefined, r: undefined, full: undefined }], '네모로 되돌리기');
+    const a = Math.max(1, Math.min(calc(r.body.querySelector('#dsShapeA').value) || 0, kind === 'trap' || kind === 'cham' ? Math.min(U, kind === 'cham' ? V : U) / 2 - 1 : kind === 'house' ? V - 1 : U - 1));
+    const b = Math.max(1, Math.min(calc(r.body.querySelector('#dsShapeB').value) || 0, V - 1));
+    const fu = r.body.querySelector('#dsShapeFu').checked, fv = r.body.querySelector('#dsShapeFv').checked;
+    let pts = shapePts(kind, U, V, a, b).map(([u, v]) => [fu ? U - u : u, fv ? V - v : v]);
+    if (fu !== fv) pts = pts.reverse();
+    const S = D().SHEETS.find((x) => x.id === q.m) ? q.m : 'ply18';
+    const P = D().polyOn(ax, q.n, S, pts.map(([u, v]) => [lo[ku] + u, lo[kv] + v]), lo[ka], z[ka]);
+    const made = replacePart(el, q, [{ s: 'poly', m: S, x: P.x, y: P.y, z: P.z, w: P.w, d: P.d, h: P.h, pts: P.pts, ax: ax === 'y' ? undefined : ax, pg: true, r: undefined, full: undefined, mv: ax === 'y' ? q.mv : undefined }], `${(POLY_SHAPES.find((x) => x[0] === kind) || ['', '모양'])[1]}으로`);
+    quickKey = ''; renderQuick();
+    if (ORTHO.includes(viewNow()) && FACE_VIEW[ax] !== viewNow()) App.ui.toast(`${{ y: '정면', z: '평면', x: '측면' }[ax]}도에서 보면 바뀐 모양과 꼭짓점이 보입니다.`);
+    return made;
+  }
+  /** 테이퍼: 막대 한쪽 끝을 가늘게 (가늘어지는 다리). 곧은 각재(상자)는 비스듬한 막대(끝 점 둘)로 바뀜 — 세운 다리는 바닥 쪽이 가늘어짐 */
+  async function taperPart() {
+    const el = cur(), q = curPart();
+    if (!el || !q) { App.ui.toast('가늘게 할 막대를 먼저 고르세요 (직접 넣은 부재).'); return null; }
+    const built = D().build(el).parts.find((x) => x.id === q.id);
+    if (!built || built.role !== 'bar' || q.s === 'rnd' || D().tilted(q)) { App.ui.toast('각재·파이프(막대)만 가늘게 할 수 있습니다 (기울인 각재는 먼저 0°로).'); return null; }
+    const now = q.s === 'bar' && q.tp > 0 && q.tp < 1 ? Math.round(q.tp * 100) : 60;
+    let end = 'b';
+    const r = await App.ui.dialog({
+      title: `테이퍼 — ${q.n || '막대'}`,
+      html: `${numField('dsTaper', '가는 끝의 굵기 (100이면 곧은 막대)', now, '%')}
+        ${q.s === 'bar' ? `<div class="field"><span class="field-label">어느 끝을 가늘게</span>${segHtml('dsTaperEnd', [['b', '끝 점 쪽'], ['a', '시작 점 쪽']], end)}</div>` : '<p class="props-meta">세운 각재는 <b>아래(바닥) 쪽</b>이, 눕힌 각재는 오른쪽·뒤쪽 끝이 가늘어집니다.</p>'}
+        <p class="props-meta">다리처럼 한쪽으로 갈수록 가늘어지는 막대가 됩니다. 부재표에는 길이와 ‘끝을 가늘게 (테이퍼 ○%)’가 나옵니다.</p>`,
+      actions: [{ id: 'cancel', label: '취소' }, { id: 'ok', label: '바꾸기', primary: true }],
+      onOpen(body) { segOn(body, 'dsTaperEnd', (x) => { end = x; }); },
+    });
+    if (r.id !== 'ok') return null;
+    const pc = calc(r.body.querySelector('#dsTaper').value);
+    if (!(pc >= 20 && pc <= 100)) { App.ui.toast('20~100 사이의 값을 넣어 주세요.'); return null; }
+    const tp = pc >= 99.5 ? undefined : Math.round(pc) / 100;
+    if (q.s === 'bar') {
+      setPart(el, q.id, end === 'a' && tp ? { a: q.b.slice(), b: q.a.slice(), tp } : { tp }, tp ? '막대 끝 가늘게' : '곧은 막대로');
+      formKey = ''; quickKey = ''; refreshPanes(); renderQuick();
+      return tp || 1;
+    }
+    if (!tp) return 1;
+    // 곧은 각재(상자) → 끝 점 둘인 막대: 긴 쪽이 길이. 세운 것은 위 → 아래(아래가 가늘게), 눕힌 것은 왼쪽·앞 → 오른쪽·뒤
+    const k = longAx(q), cen = [q.x + q.w / 2, q.y + q.d / 2, q.z + q.h / 2], lo = cen.slice(), hi = cen.slice();
+    lo[k] = [q.x, q.y, q.z][k]; hi[k] = lo[k] + sizesOf(q)[k];
+    const made = replacePart(el, q, [{ s: 'bar', a: (k === 2 ? hi : lo).map(r1), b: (k === 2 ? lo : hi).map(r1), tp, x: undefined, y: undefined, z: undefined, w: undefined, d: undefined, h: undefined, axis: undefined }], '막대 끝 가늘게');
+    quickKey = ''; renderQuick();
+    return made;
+  }
   /** 둥글게: 원·타원으로, 모서리만 둥글게(반지름), 네모로 되돌리기. 둥근 면은 판이면 넓은 면, 기둥이면 단면 */
   async function roundPart() {
     const el = cur(), q = curPart();
     if (!el || !q) { App.ui.toast('둥글게 할 부재를 먼저 고르세요 (직접 넣은 부재).'); return null; }
-    if (q.s === 'bar' || q.s === 'poly' || q.s === 'arc') { App.ui.toast(q.s === 'bar' ? '비스듬한 막대·LED는 둥글게 할 수 없습니다. 둥근 파이프는 자재에서 고르세요.' : '곡선 부재는 둥글게 바꿀 수 없습니다.'); return null; }
+    if (q.s === 'bar' || q.s === 'poly' || q.s === 'arc') { App.ui.toast(q.s === 'bar' ? '비스듬한 막대·LED는 둥글게 할 수 없습니다. 둥근 파이프는 자재에서 고르세요.' : '곡선·다각형 부재는 둥글게 바꿀 수 없습니다 (‘모양 → 네모로 되돌리기’ 한 뒤에).'); return null; }
+    if (D().tilted(q)) { App.ui.toast('기울인 판은 둥글게 할 수 없습니다. ‘기울기’를 0°로 한 뒤에 하세요.'); return null; }
     const z = sizesOf(q), sorted = z.slice().sort((a, b) => a - b);
     const auto = sorted[0] < sorted[1] * 0.35 ? 'xyz'[z.indexOf(sorted[0])] : sorted[2] > sorted[1] * 2.5 ? 'xyz'[z.indexOf(sorted[2])] : 'z';
     let ax = q.s === 'rnd' ? q.ax : auto, how = q.s === 'rnd' ? (q.full ? 'full' : 'r') : 'full';
@@ -1789,7 +2027,8 @@
         <h3>3. 고치기</h3>
         <ul><li>부재를 눌러 고르고 <b>끌면 옮겨집니다</b> (다른 판의 면에 붙으면 분홍 선이 보임).</li>
           <li><span class="ds-dot"></span> <b>주황 점</b>을 끌면 크기가 바뀝니다. <b>주황 치수 숫자</b>를 누르면 숫자로 고칩니다 (1200-36 같은 셈도 됨).</li>
-          <li>아래 막대: <b>90°</b> 세우기·눕히기, <b>복제</b>, <b>삭제</b>, <b>더보기</b>(조금씩 옮기기 · 여러 개 · 자르기 · 꺾기 · 둥글게).</li>
+          <li>아래 막대: <b>90°</b> 세우기·눕히기, <b>복제</b>, <b>삭제</b>, <b>더보기</b>(조금씩 옮기기 · 여러 개 · 자르기 · 꺾기 · 모양 · 기울기 · 테이퍼).</li>
+          <li><b>네모가 아닌 모양</b>: <b>더보기 → 기울기</b>로 판을 비스듬히(사선 선반·기운 등받이 — 기울인 뒤 주황 <b>돌리기 점</b>을 끌어 각도를 바꿈), <b>모양</b>으로 사다리꼴·삼각형·육각형·둥글게(바꾼 뒤 <b>꼭짓점을 끌어</b> 마음대로), <b>테이퍼</b>로 다리 끝을 가늘게 합니다.</li>
           <li><b>문·서랍</b>: 판을 고르고 <b>더보기 → 문·서랍</b>에서 문(왼쪽·오른쪽 경첩)·서랍 앞판·서랍 통으로 정하면 <b>3D 보기</b>에서 열립니다 (속성의 ‘3D에서 움직임’과 같음). 빈 칸에 맞는 문짝·서랍은 빈 칸을 눌러 넣습니다.</li>
           <li>같은 자리를 다시 누르면 <b>뒤에 있는 부재</b>가 골라집니다.</li>
           <li><span class="ds-dot is-teal"></span> 수납장·테이블처럼 값으로 만든 설계는 청록 점을 끌거나 전체 치수 숫자를 눌러 크기를 바꾸고, 하나씩 고치려면 부재를 눌러 <b>부재로 풀어 고치기</b>.</li></ul>
@@ -1970,6 +2209,9 @@
       case 'ds-part-cut': return cutPart();
       case 'ds-part-bend': return bendPart();
       case 'ds-part-round': return roundPart();
+      case 'ds-part-shape': return shapePart();
+      case 'ds-part-tilt': return tiltPart();
+      case 'ds-part-taper': return taperPart();
       case 'ds-part-rot': { // 가운데를 지키며 두 치수를 맞바꿈
         const q = el && userParts(el).find((x) => x.id === sel);
         if (!q || q.s === 'bar' || q.s === 'poly' || q.s === 'arc') return null;
@@ -2006,15 +2248,17 @@
       const k = box.dataset.list, i = +row.dataset.i, f = fieldsOf(el).find((x) => x.k === k);
       const list = (Array.isArray(el.p[k]) ? el.p[k] : []).map((x) => ({ ...x }));
       if (!list[i]) return;
-      if (t.tagName === 'INPUT') { // 숫자 칸 (폭·높이·바닥에서)
-        const k2 = t.dataset.li, v = numIn(t.value), min = k2 === 'w' ? 20 : 0;
-        if (Number.isNaN(v) || v < min) { t.value = list[i][k2] == null ? '' : list[i][k2]; return; }
-        list[i][k2] = Math.round(v);
+      if (t.tagName === 'INPUT') { // 숫자 칸 (폭·높이·바닥에서). 칸마다 가장 작은 값(min)과 비워도 되는지(opt)를 정할 수 있음
+        const k2 = t.dataset.li, v = numIn(t.value), def = f && f.item.find((c) => c.k === k2 && !c.options && (!c.when || c.when(list[i]))), min = def && def.min != null ? def.min : k2 === 'w' ? 20 : 0;
+        if (def && def.opt && !t.value.trim()) { if (list[i][k2] == null) return; delete list[i][k2]; }
+        else if (Number.isNaN(v) || v < min) { t.value = list[i][k2] == null ? '' : list[i][k2]; return; }
+        else list[i][k2] = Math.round(v);
       } else {
         // 종류를 바꾸면: 폭이 예전 종류의 기본 폭 그대로였으면 새 종류의 기본 폭으로
         if (t.dataset.li === 't' && f && f.defw && list[i].w === f.defw[list[i].t] && f.defw[t.value]) list[i].w = f.defw[t.value];
         // 종류마다 기본값이 있는 칸(높이·바닥에서): 예전 종류의 기본값 그대로였으면 새 종류의 기본값으로
-        if (t.dataset.li === 't' && f && f.defs && f.defs[t.value]) Object.entries(f.defs[t.value]).forEach(([k3, v3]) => { const old = (f.defs[list[i].t] || {})[k3]; if (list[i][k3] == null || list[i][k3] === old) list[i][k3] = v3; });
+        // (예전 종류에 없던 칸이면 다른 종류에서 쓰던 값이 남아 있을 수 있으므로 새 종류의 기본값으로)
+        if (t.dataset.li === 't' && f && f.defs && f.defs[t.value]) Object.entries(f.defs[t.value]).forEach(([k3, v3]) => { const od = f.defs[list[i].t] || {}, old = od[k3]; if (list[i][k3] == null || list[i][k3] === old || !(k3 in od)) list[i][k3] = v3; });
         list[i][t.dataset.li] = t.value;
         formKey = '';
       }
@@ -2074,8 +2318,17 @@
         formKey = ''; refreshPanes();
         return;
       }
+      if (k === 'ra') { if (D().PLANE[t.value]) setPart(el, sel, { ra: t.value }, '기울기 바꾸기'); return; }
       const v = numIn(t.value);
       if (Number.isNaN(v)) { formKey = ''; refreshPanes(); return; }
+      if (k === 'rd') { const rd = ((((v + 180) % 360) + 360) % 360) - 180; setPart(el, sel, Math.abs(rd) > 0.05 ? { rd: Math.round(rd * 10) / 10 } : { ra: undefined, rd: undefined }, '기울기 바꾸기'); formKey = ''; quickKey = ''; refreshPanes(); renderQuick(); return; }
+      if (k === 'tp100') { const pc = Math.max(20, Math.min(100, v)); setPart(el, sel, { tp: pc >= 99.5 ? undefined : Math.round(pc) / 100 }, '막대 끝 굵기'); formKey = ''; refreshPanes(); return; }
+      if (q.s === 'poly' && ['w', 'd', 'h'].includes(k)) { // 다각형: 윤곽이 놓인 면의 치수를 바꾸면 윤곽이 그 비율로, 미는 쪽 치수는 두께
+        const [ku, kv, ka] = D().planeOf(q), i = SIZE.indexOf(k), nv = Math.max(1, v);
+        if (i === ka) setPart(el, sel, { [k]: nv });
+        else { const fct = nv / Math.max(1, q[k]); setPart(el, sel, { [k]: nv, pts: q.pts.map(([u, w2]) => (i === ku ? [r1(u * fct), w2] : [u, r1(w2 * fct)])) }); }
+        return;
+      }
       if (/^[ab][012]$/.test(k)) { const arr = (k[0] === 'a' ? q.a : q.b).slice(); arr[+k[1]] = v; setPart(el, sel, { [k[0]]: arr }); }
       else setPart(el, sel, { [k]: ['w', 'd', 'h'].includes(k) ? Math.max(1, v) : v });
     }
@@ -2216,7 +2469,7 @@
     cellAt: (x, z) => { const c = cellAt(cur(), x, z); return c ? { x: c.x, y: c.y, z: c.z, bound: c.bound, front: c.front } : null; },
     pickCell: (x, z) => { setCell(x == null ? null : cellAt(cur(), x, z)); return !!cell; },
     makeBox, boxParts, fillCell, strays: () => { const S = strays(); return S ? { count: S.count, list: S.list.map((g) => ({ names: g.names, gap: g.gap })) } : null; }, bringStrays,
-    cutPart, bendPart, roundPart, movePart, helpDialog, setView, previewToggle,
+    cutPart, bendPart, roundPart, movePart, tiltPart, shapePart, taperPart, shapePts, helpDialog, setView, previewToggle,
     /** 고른 부재(직접 넣은 것)의 값을 바꿈 — 3D 작업 화면에서 숫자로 고칠 때 */
     setPart(id, p, label) { const el = cur(); if (!el || !userParts(el).some((q) => q.id === id)) return false; setPart(el, id, p, label); refreshPanes(); return true; },
     autoFitted: () => autoFitted(), preview: () => ({ on: pvOn(), shown: !!pvBox() && !pvBox().hidden, gl: !!pv.orbit, ver: pv.ver, big: pv.big, yaw: pv.orbit ? pv.orbit.cam.yaw : null }),

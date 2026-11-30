@@ -6,3 +6,6 @@ android/keystore.properties
 
 # 에이전트 작업 사본 (Claude Code worktree)
 .claude/worktrees/
+
+# 시험·빌드 결과물 (그림·APK·zip·서명 키 백업) — 올리지 않음
+.localtest/

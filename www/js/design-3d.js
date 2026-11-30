@@ -271,7 +271,7 @@
     if (q.s === 'bar') {
       const len = D().lenOf(q) || 1, u = q.b.map((v, i) => (v - q.a[i]) / len);
       [['a', q.a, u.map((v) => -v)], ['b', q.b, u]].forEach(([end, p, n]) => { const h = standOff({ kind: 'end', end }, p, n, Bs); if (h) out.push(h); });
-    } else if (q.s !== 'poly' && q.s !== 'arc') {
+    } else if (q.s !== 'poly' && q.s !== 'arc' && !D().tilted(q)) { // 곡선·다각형·기울인 판은 면 손잡이 없이 (옮기기와 ↕만)
       const sz = [q.w, q.d, q.h], cen = lo.map((v, k) => (v + hi[k]) / 2);
       const M = D().SHEETS.find((x) => x.id === q.m), minK = sz.indexOf(Math.min(...sz));
       for (let k = 0; k < 3; k++) {

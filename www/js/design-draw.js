@@ -70,13 +70,16 @@
   function orthoShapes(L, view, vis = null) {
     const P = projector(L)[view];
     const near = view === 'front' ? (q, c) => -Math.min(...c.map((p) => p[1])) : view === 'top' ? (q, c) => Math.max(...c.map((p) => p[2])) : (q, c) => Math.max(...c.map((p) => p[0]));
-    return (vis ? L.B.parts.filter(vis) : L.B.parts).filter((q) => !q.halo).map((q) => {
+    return (vis ? L.B.parts.filter(vis) : L.B.parts).filter((q) => !q.halo && !q.ghost).map((q) => {
       const c = D().corners(q);
-      // 곡선 부재(아치·니치·아치문): 정면도에서는 윤곽 그대로, 평면·측면은 둘러싼 네모
-      const curved = (q.s === 'poly' || q.s === 'arc') && view === 'front';
+      // 곡선·다각형 부재(아치·니치·아치문, 육각 상판, 사다리꼴 옆판): 윤곽이 놓인 면을 마주 보는 그림에서는 윤곽 그대로, 다른 그림은 둘러싼 네모
+      const pax = q.s === 'poly' || q.s === 'arc' ? (q.ax === 'x' || q.ax === 'z' ? q.ax : 'y') : null;
+      const curved = !!pax && RND_VIEW[pax] === view;
       // 둥근 부재: 둥근 면을 마주 보는 그림에서는 원·모서리 R 윤곽, 다른 그림은 둘러싼 네모
       const round = q.s === 'rnd' && RND_VIEW[q.ax] === view;
-      return { q, key: near(q, c), poly: curved ? D().outline2(q).map(([x, z]) => P([x, q.y, z])) : round ? D().rndOutline(q).map(([u, v]) => P(D().rndPoint(q, u, v, 0))) : q.s === 'bar' ? hull(c.map(P)) : rectOf(c.map(P)) };
+      // 기울인 판·비스듬한 막대: 구석들을 둘러싼 볼록 윤곽
+      // soft: 테두리 없이 색만 (아트월의 칠한 벽면 — 여러 조각이어도 한 면으로 보이게) · wire: 테두리만 (벽 윤곽)
+      return { q, key: near(q, c), poly: curved ? D().outline2(q).map(([u, v]) => P(D().planePt(pax, u, v, 0))) : round ? D().rndOutline(q).map(([u, v]) => P(D().rndPoint(q, u, v, 0))) : q.s === 'bar' || D().tilted(q) ? hull(c.map(P)) : rectOf(c.map(P)), ...(q.soft ? { soft: true } : {}), ...(q.wire ? { outline: true } : {}) };
     }).sort((a, b) => (a.q.role === 'lite') - (b.q.role === 'lite') || a.key - b.key); // LED 라인은 맨 위에
   }
   const RND_VIEW = { y: 'front', z: 'top', x: 'side' }; // 둥근 면을 마주 보는 그림
@@ -90,7 +93,7 @@
     const P = projector(L).iso, out = [];
     const view = [1, -1, 1]; // 보는 사람 쪽 (오른쪽·앞·위)
     const F = [[0, 1, 2, 3], [4, 7, 6, 5], [0, 4, 5, 1], [1, 5, 6, 2], [2, 6, 7, 3], [3, 7, 4, 0]]; // corners 차례 [아래 4, 위 4] 기준의 여섯 면 (바깥에서 봐서 반시계가 아닐 수도 있어 법선으로 가림)
-    (vis ? L.B.parts.filter(vis) : L.B.parts).filter((q) => !q.halo).forEach((q) => {
+    (vis ? L.B.parts.filter(vis) : L.B.parts).filter((q) => !q.halo && !q.ghost).forEach((q) => {
       if (q.s === 'rnd') { // 둥근 부재: 두 둥근 면 + 둘레 띠, 보는 쪽을 향한 면만
         const O = D().rndOutline(q), [ku, kv] = D().RND_AX[q.ax] || [0, 1], ka = 3 - ku - kv, a0 = [q.x, q.y, q.z][ka], a1 = a0 + [q.w, q.d, q.h][ka];
         const A = O.map(([u, v]) => D().rndPoint(q, u, v, a0)), Bc = O.map(([u, v]) => D().rndPoint(q, u, v, a1));
@@ -110,6 +113,23 @@
           out.push({ q, key, poly: f.map(P), shade: n[2] / nl > 0.6 ? 0.28 : n[0] / nl > 0.5 ? -0.16 : 0, ...(soft && fi > 1 ? { soft: true } : {}) });
         });
         if (soft) out.push({ q, key: top + 1e-3, poly: hull([...A, ...Bc].map(P)), outline: true });
+        return;
+      }
+      if ((q.s === 'poly' || q.s === 'arc') && (q.ax === 'x' || q.ax === 'z')) { // 위·옆 면에 놓인 윤곽: 보이는 마구리(위 또는 오른쪽) + 보이는 둘레 면
+        const O = D().outline2(q), [a0, a1] = D().spanOf(q), [ku, kv] = D().planeOf(q), P3 = (p, a) => D().planePt(q.ax, p[0], p[1], a);
+        let A = 0;
+        O.forEach((p, i) => { const r = O[(i + 1) % O.length]; A += p[0] * r[1] - r[0] * p[1]; });
+        const cu = O.reduce((t, p) => t + p[0], 0) / O.length, cv = O.reduce((t, p) => t + p[1], 0) / O.length;
+        const cc = P3([cu, cv], a1); // 보이는 마구리의 가운데 (위에서 본 윤곽은 윗면, 옆에서 본 윤곽은 오른쪽 면)
+        out.push({ q, key: cc[0] - cc[1] + cc[2], poly: O.map((p) => P(P3(p, a1))), shade: q.ax === 'z' ? 0.28 : -0.16 });
+        O.forEach((p, i) => {
+          const r = O[(i + 1) % O.length], du = r[0] - p[0], dv = r[1] - p[1], l = Math.hypot(du, dv);
+          if (l < 1e-6) return;
+          const n = [0, 0, 0]; n[ku] = (A > 0 ? dv : -dv) / l; n[kv] = (A > 0 ? -du : du) / l; // 바깥쪽
+          if (n[0] * view[0] + n[1] * view[1] + n[2] * view[2] <= 1e-6) return;
+          const m = P3([(p[0] + r[0]) / 2, (p[1] + r[1]) / 2], (a0 + a1) / 2);
+          out.push({ q, key: m[0] - m[1] + m[2], poly: [P(P3(p, a0)), P(P3(r, a0)), P(P3(r, a1)), P(P3(p, a1))], shade: n[2] > 0.6 ? 0.28 : n[0] > 0.5 ? -0.16 : 0 });
+        });
         return;
       }
       if (q.s === 'poly' || q.s === 'arc') { // 곡선 부재: 앞면 윤곽 + 보이는 옆면들
@@ -141,6 +161,12 @@
         out.push({ q, key: fc[0] - fc[1] + fc[2], poly: f.map((i) => P(c[i])), shade: n[2] / nl > 0.6 ? 0.28 : n[0] / nl > 0.5 ? -0.16 : 0 });
       });
     });
+    out.forEach((f) => { if (f.q.soft) f.soft = true; if (f.q.wire) f.outline = true; });
+    if (L.B.depthSort === 'y') { // 벽처럼 앞뒤로 겹겹인 설계(아트월·게이트): 뒤 켜부터 — 큰 면(벽면) 뒤의 틀이 비쳐 보이지 않게
+      const ymin = new Map();
+      out.forEach((f) => { if (!ymin.has(f.q)) ymin.set(f.q, Math.min(...D().corners(f.q).map((c) => c[1]))); });
+      return out.sort((a, b) => ymin.get(b.q) - ymin.get(a.q) || (a.outline ? 1 : 0) - (b.outline ? 1 : 0) || a.key - b.key);
+    }
     return out.sort((a, b) => a.key - b.key);
   }
 
@@ -358,7 +384,7 @@
         if (o.hidden !== false) {
           ctx.save();
           ctx.globalAlpha = 0.34; ctx.lineWidth = 0.9 * px; ctx.strokeStyle = INK; ctx.setLineDash([5 * px, 4 * px]);
-          shapes.forEach(({ poly }) => { ctx.beginPath(); poly.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); ctx.closePath(); ctx.stroke(); });
+          shapes.forEach(({ poly, soft }) => { if (soft) return; ctx.beginPath(); poly.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); ctx.closePath(); ctx.stroke(); });
           ctx.restore();
         }
       });
@@ -483,7 +509,7 @@
     if (!el || el.kind === 'model' || el.kind === 'free') return null;
     const K = D().KINDS[el.kind];
     if (!K) return null;
-    const k = ['W', el.kind === 'archwall' ? 'T' : 'D', 'H'][ax], size = [B.size.w, B.size.d, B.size.h][ax];
+    const k = ['W', K.depthKey || 'D', 'H'][ax], size = [B.size.w, B.size.d, B.size.h][ax]; // 벽 종류는 깊이 값이 ‘두께’(T)
     return K.fields.some((f) => f.k === k && (!f.when || f.when(el.p || {}, el))) && Math.abs((Number(el.p && el.p[k]) || 0) - size) < 1.5 ? k : null;
   }
 
@@ -646,7 +672,7 @@
     const inside = (v) => pt.x >= v.x - pad && pt.x <= v.x + v.w + pad && pt.y >= v.y - pad && pt.y <= v.y + v.h + pad;
     // 앞에 있는 것부터: 그 안이거나 둘레가 가까우면 (앞 문짝 안을 누르면 문짝, 뒤판 위에서 선반 가까이를 누르면 선반)
     const pick = (list) => {
-      for (let i = list.length - 1; i >= 0; i--) if (inPoly(list[i].poly, pt) || (near > 0 && edgeDist(list[i].poly, pt) < near)) return list[i].q;
+      for (let i = list.length - 1; i >= 0; i--) if (!list[i].outline && (inPoly(list[i].poly, pt) || (near > 0 && edgeDist(list[i].poly, pt) < near))) return list[i].q;
       return null;
     };
     if (only === 'iso') {
@@ -667,7 +693,7 @@
     const view = (only === 'all' || !ORTHO.includes(only) ? ORTHO : [only]).find((k) => inside(V[k]));
     if (!view) return [];
     const list = orthoShapes(L, view, vis), out = [];
-    for (let i = list.length - 1; i >= 0; i--) if (inPoly(list[i].poly, pt) || (near > 0 && edgeDist(list[i].poly, pt) < near)) out.push(list[i].q);
+    for (let i = list.length - 1; i >= 0; i--) if (!list[i].outline && (inPoly(list[i].poly, pt) || (near > 0 && edgeDist(list[i].poly, pt) < near))) out.push(list[i].q);
     return out;
   }
   /** 그림마다 두 축이 부재 좌표의 어느 축인지: [가로 축, 세로 축] (0 = X, 1 = Y, 2 = Z) */

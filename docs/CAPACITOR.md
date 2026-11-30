@@ -88,6 +88,22 @@ npx cap sync android
 `android/release.keystore`와 `android/keystore.properties`(비밀번호 들어 있음)는 git에 올리지 않습니다.
 PC 두 곳 이상(예: 회사 PC와 개인 클라우드)에 복사해 두세요. 이 키를 잃어버리면 같은 앱으로 업데이트할 수 없습니다.
 
+## 6-2. 서명 키를 잃었을 때
+
+키가 다르면 예전 앱 위에 덮어 깔 수 없습니다 (‘앱이 설치되지 않았습니다’). 두 가지 길이 있습니다.
+
+- **옆에 따로 깔기 (도면이 안전함)**: 앱 이름표만 바꿔 빌드하면 예전 앱은 그대로 두고 새 앱이 하나 더 깔립니다.
+
+  ```bash
+  bash tests/tools/build.sh kr.hyeonjang.domyeon2     # 또는: ./gradlew assembleRelease -PhjdmAppId=kr.hyeonjang.domyeon2
+  ```
+
+  예전 앱에서 **파일 → 백업 저장 (파일)** → 새 앱에서 **파일 → 백업 불러오기 (파일)** 로 도면을 옮긴 뒤 예전 앱을 지웁니다.
+  그 뒤로는 계속 같은 이름표와 새 키로 빌드해야 덮어 깔립니다.
+- **지우고 새로 깔기**: 이름표를 그대로 두고 새 키로 빌드한 APK는, 예전 앱을 지워야 깔립니다. 지우면 폰 안의 도면도 지워지므로 **먼저 백업 저장**을 꼭 하세요.
+
+새로 만든 키는 6-1처럼 바로 두 곳 이상에 보관합니다. 빌드 도구는 `tests/tools/`(`restore_env.sh`, `build.sh`)에 있습니다.
+
 ## 7. 휴대폰에서 문제를 볼 때
 
 PC 크롬 주소창에 `chrome://inspect` → 연결된 휴대폰의 앱 → **inspect**. 앱 화면과 콘솔 오류를 PC에서 볼 수 있습니다.

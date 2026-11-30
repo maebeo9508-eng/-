@@ -131,7 +131,7 @@
       heading('판재', '재단 치수 (맞댐 이음 기준)');
       const rows = [];
       b.sheets.forEach((s) => {
-        b.panels.filter((r) => r.g === s.g).forEach((r) => rows.push([r.n, s.mat, fmt(r.l), fmt(r.w), fmt(r.t), `${r.q}`]));
+        b.panels.filter((r) => r.g === s.g).forEach((r) => rows.push([r.nt ? `${r.n} (${r.nt})` : r.cut === 'poly' ? `${r.n} (다각형)` : r.n, s.mat, fmt(r.l), fmt(r.w), fmt(r.t), `${r.q}`]));
         rows.push({ total: true, cells: [`${s.mat} 원장`, `${s.sh} × ${s.sw}`, '', '', '', `${s.count}장`] });
       });
       table([{ w: 0.26, head: '이름' }, { w: 0.26, head: '자재' }, { w: 0.13, head: '길이', align: 'right' }, { w: 0.12, head: '폭', align: 'right' }, { w: 0.11, head: '두께', align: 'right' }, { w: 0.12, head: '수량', align: 'right' }], rows);
@@ -140,7 +140,7 @@
       heading('각재·파이프', '자르는 길이');
       const rows = [];
       b.stocks.forEach((s) => {
-        b.bars.filter((r) => r.m === s.m).forEach((r) => rows.push([r.n, s.mat, fmt(r.len), r.slant ? '끝을 각도에 맞춰' : '', `${r.q}`]));
+        b.bars.filter((r) => r.m === s.m).forEach((r) => rows.push([r.n, s.mat, fmt(r.len), [r.slant ? '끝을 각도에 맞춰' : '', r.taper ? `테이퍼 ${Math.round(r.taper * 100)}%` : '', r.nt || ''].filter(Boolean).join(' · '), `${r.q}`]));
         rows.push({ total: true, cells: [`원자재 ${s.stock / 1000}m`, `모두 ${(s.total / 1000).toFixed(1)}m · 약 ${s.kg}kg`, '', s.joined ? `긴 것 ${s.joined}개 이음` : `자투리 ${(s.waste / 1000).toFixed(1)}m`, `${s.count}본`] });
       });
       table([{ w: 0.24, head: '이름' }, { w: 0.34, head: '자재' }, { w: 0.13, head: '길이', align: 'right' }, { w: 0.17, head: '비고' }, { w: 0.12, head: '수량', align: 'right' }], rows);
@@ -157,6 +157,10 @@
     if (b.lite) {
       heading('LED 조명', b.lite.text);
       table([{ w: 0.5, head: '이름' }, { w: 0.16, head: '수량', align: 'right' }, { w: 0.34, head: '비고' }], b.lite.lines.map((l) => [l.name, `${l.qty}${l.unit}`, l.note]));
+    }
+    if (b.fin.length) {
+      heading('마감재', '사 오는 것 · 수량은 어림 (여유를 더한 값)');
+      table([{ w: 0.44, head: '이름' }, { w: 0.16, head: '수량', align: 'right' }, { w: 0.4, head: '비고' }], b.fin.map((x) => [x.n, `${x.q.toLocaleString('ko-KR')}${x.u}`, x.note]));
     }
     if (b.hw.length || b.edge) {
       heading('철물·부속');

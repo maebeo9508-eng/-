@@ -1,0 +1,41 @@
+# 시험과 빌드 도구
+
+앱(`www/`)에는 들어가지 않는, 만드는 사람용 도구입니다. 결과물(그림·APK·zip)은 `.localtest/`에 생기고 git에 올리지 않습니다.
+
+## 단위 시험 (Node만 있으면 됨)
+
+```bash
+for t in unit_golden unit_engine unit_art unit_shape; do node tests/$t.js | tail -1; done
+```
+
+| 파일 | 보는 것 |
+|---|---|
+| `unit_golden.js` | **옛 설계가 그대로인지** — 수납장·테이블·선반·카운터·틀·전광판·붙박이장·주방·아치 벽·자유 설계의 부재·부재표·그림 윤곽·3D 상자를 3.9.1 기준(`golden/design.json`)과 견줌. 일부러 바꿨다면 `node tests/make_golden.js`로 기준을 새로 만들고 커밋 글에 이유를 적음 |
+| `unit_engine.js` | 기울인 판(ra·rd), 다른 면의 다각형·띠(ax), 가늘어지는 막대(tp), 자재 |
+| `unit_art.js` | 아트월·게이트: 틀(샛기둥·킹스터드·헤더·크리플), 바탕판, 구역 마감과 개구부 따내기, 수량 |
+| `unit_shape.js` | 나무 책장·벌집 선반·사다리 선반·의자, 테이블 상판·다리 모양, 둥근 카운터 |
+
+`lib/harness.js`가 `www/js`의 설계 모듈을 브라우저 없이 불러옵니다.
+
+## 화면 시험 (Playwright + 크로미움)
+
+```bash
+(cd www && python3 -m http.server 8765 --bind 127.0.0.1 &)
+node tests/check81.js        # 3.10: 아트월·모양 가구·기울이기·모양·테이퍼 (PC + 휴대폰)
+node tests/check78.js        # 3.9: 휴대폰 막대 접기
+node tests/check79.js        # 3.9: AI로 평면도 읽기 (api.anthropic.com 요청을 가로챈 흉내 — 키·요금 없음)
+node tests/check_smoke.js    # 모든 예시 도면을 열어 그리기·집계·3D·내보내기까지 오류 없이 도는지
+pkill -f "http.server 8765"
+```
+
+PC 꾸러미를 그대로 시험하려면 `HJDM_URL=file:///…/app/index.html node tests/check81.js`.
+그림은 `.localtest/shots/`에 남습니다. `tools/snap_design.js`는 설계 종류의 규격 예시를 하나씩 찍고, `tools/sheet.py`가 한 장에 모읍니다.
+
+## 빌드
+
+```bash
+bash tests/tools/restore_env.sh     # 처음 한 번: npm ci + Android SDK(/opt/android-sdk)
+bash tests/tools/build.sh           # APK(같은 서명 키) + PC 꾸러미 → .localtest/out/
+```
+
+서명 키(`android/release.keystore`, `android/keystore.properties`)는 git에 없습니다 — 보관해 둔 것을 `android/`에 넣어야 예전 앱에 덮어 깔립니다 (`docs/CAPACITOR.md` 4·6-1·6-2).

@@ -11,11 +11,13 @@ android {
     namespace = "kr.hyeonjang.domyeon"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "kr.hyeonjang.domyeon"
+        // 앱 이름표(패키지). 서명 키를 잃어 예전 앱에 덮어 깔 수 없을 때는 -PhjdmAppId=kr.hyeonjang.domyeon2 처럼 다른 이름표로 빌드해
+        // 예전 앱 옆에 따로 깔 수 있음 (docs/CAPACITOR.md 6-2). 주지 않으면 늘 kr.hyeonjang.domyeon
+        applicationId (project.findProperty('hjdmAppId') ?: "kr.hyeonjang.domyeon")
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 37         // 업데이트마다 1씩 올림
-        versionName "3.9.1"    // www/js/settings.js APP_VERSION과 같게
+        versionCode 38         // 업데이트마다 1씩 올림
+        versionName "3.10.0"    // www/js/settings.js APP_VERSION과 같게
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

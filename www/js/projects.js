@@ -291,10 +291,12 @@
     { id: 'furnished', mode: 'interior', name: '원룸 + 가구 예시', desc: '원룸 예시에 침대·소파·식탁·액자까지 놓았습니다. 3D로 걸어서 둘러보기 좋습니다.' },
     { id: 'apartment', mode: 'interior', name: '아파트 예시 (방 2·거실·주방·욕실)', desc: '9.6 × 7.2 m 아파트에 마루·타일 바닥, 방마다 벽지 색, 가구·주방·욕실까지 꾸몄습니다. 컬러 평면과 3D를 바로 볼 수 있습니다.' },
     { id: 'cafe', mode: 'interior', name: '카페 매장 예시', desc: '홀·주방·화장실이 있는 12 × 8 m 카페입니다. 카운터·진열장·테이블·라운지·펜던트 조명을 놓았습니다.' },
-    { id: 'design-blank', mode: 'design', name: '빈 설계', desc: '‘＋ 새 설계’로 수납장·테이블·각파이프 틀·전광판을 만들거나 판·막대를 직접 그립니다.' },
+    { id: 'design-blank', mode: 'design', name: '빈 설계', desc: '‘＋ 새 설계’로 아트월·수납장·테이블·모양 가구·각파이프 틀·전광판을 만들거나 판·막대를 직접 그립니다.' },
     { id: 'design-cabinet', mode: 'design', name: '가구 예시 (하부장·책장·책상)', desc: '문 2짝 하부장, 선반 4단 책장, 각파이프 다리 책상이 들어 있습니다. 치수를 바꾸면 도면과 재단표가 따라 바뀝니다.' },
     { id: 'design-kitchen', mode: 'design', name: '주방 싱크대 예시 (ㄱ자 3.1 × 3.6 m)', desc: '코너장·쿡탑·개수대·서랍장·키큰장과 상부장, 상판이 들어 있습니다. 모듈 폭과 종류를 바꾸고 3D에서 문·서랍을 열어 보세요.' },
     { id: 'design-archwall', mode: 'design', name: '아치 벽 예시 (니치 장식 벽·아치문·카페 가벽)', desc: '아치 니치 3개 장식 벽, 문짝 달린 아치문 벽, 아치 창·통로가 있는 카페 가벽입니다. 개구부 모양·크기를 바꾸면 틀·판·휨합판 재단표가 따라 바뀌고, 3D에서 아치문을 열어 볼 수 있습니다.' },
+    { id: 'design-artwall', mode: 'design', name: '아트월 예시 (템바·웨인스코팅·육각 타일·아치 니치·게이트)', desc: 'TV를 매립한 템바보드 벽, 하단 웨인스코팅 + 브릭 타일 벽, 가장자리가 흩어지는 육각 타일 벽, 선반 달린 아치 니치 벽, 우드 게이트입니다. 구역마다 마감을 바꾸면 틀(샛기둥·헤더)·바탕판과 마감재(살·타일·몰딩·도장) 수량이 따라 바뀝니다.' },
+    { id: 'design-shape', mode: 'design', name: '모양 가구 예시 (나무 책장·벌집 선반·스툴·육각 테이블·둥근 데스크)', desc: '사선 선반의 나무 모양 책장, 벌집(육각) 선반, 벌어진 테이퍼 다리 스툴과 의자, 육각 테이블, 둥근 모서리 안내 데스크입니다. 자유 설계에서는 판을 기울이고(기울기) 모양(사다리꼴·삼각·육각)을 바꿔 직접 만들 수 있습니다.' },
     { id: 'design-closet', mode: 'design', name: '붙박이장 예시 (선반·긴 옷·서랍 칸)', desc: '칸마다 폭과 속(봉·선반·서랍)을 정하는 붙박이장입니다. 휠라·EP·몰딩과 재단표가 함께 나옵니다.' },
     { id: 'design-led', mode: 'design', name: '전광판 예시 (3 × 2 m LED + 틀)', desc: '500각 캐비닛 6 × 4장과 각파이프 지지 틀입니다. 해상도·무게·전력, 파이프 절단표가 바로 나옵니다.' },
     { id: 'design-booth', mode: 'design', name: '행사 제작물 예시 (포토월 틀·안내 데스크)', desc: '3 × 2.4 m 포토월 각파이프 틀과 안내 데스크입니다. ‘사물로 등록’해 조감도에 놓아 보세요.' },
@@ -327,6 +329,8 @@
           : id === 'design-kitchen' ? [['kitchen', pre('kitchen', 2)], ['kitchen', pre('kitchen', 0)]]
           : id === 'design-closet' ? [['closet', pre('closet', 0)], ['closet', pre('closet', 3)], ['cabinet', pre('cabinet', 5)]]
           : id === 'design-archwall' ? [['archwall', pre('archwall', 1)], ['archwall', pre('archwall', 2)], ['archwall', pre('archwall', 3)]]
+          : id === 'design-artwall' ? [['artwall', pre('artwall', 0)], ['artwall', pre('artwall', 1)], ['artwall', pre('artwall', 2)], ['artwall', pre('artwall', 3)], ['gate', pre('gate', 0)]]
+          : id === 'design-shape' ? [['treeshelf', pre('treeshelf', 0)], ['hexshelf', pre('hexshelf', 0)], ['seat', pre('seat', 0)], ['seat', pre('seat', 4)], ['table', pre('table', 6)], ['counter', pre('counter', 3)]]
           : id === 'design-booth' ? [['frame', pre('frame', 0)], ['counter', pre('counter', 0)]] : [];
       const made = list.map(([kind, p]) => App.design.create(kind, p[1], p[0].replace(/\s*\(.*$/, '')));
       doc.transact('설계 예시', () => made.forEach((el) => doc.add(el)));

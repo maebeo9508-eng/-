@@ -434,7 +434,7 @@
         <button type="button" class="btn" data-act="wall-image">${has ? '사진 바꾸기' : '사진 붙이기 (사진첩)'}</button>
         ${has ? '<button type="button" class="btn" data-act="wall-image-clear">사진 떼기</button>' : ''}
       </div>
-      ${els.length === 1 && App.design && App.design.KINDS.archwall && !App.modes.is('event') ? '<div class="btn-row"><button type="button" class="btn" data-act="wall-arch" title="이 벽의 길이·높이·두께로 아치 통로·니치·아치문이 있는 벽을 설계 모드에서 만듦">아치·니치 벽으로 디자인 (설계)</button></div>' : ''}
+      ${els.length === 1 && App.design && App.design.KINDS.archwall && !App.modes.is('event') ? `<div class="btn-row"><button type="button" class="btn" data-act="wall-arch" title="이 벽의 길이·높이·두께로 아치 통로·니치·아치문이 있는 벽을 설계 모드에서 만듦">아치·니치 벽으로 디자인 (설계)</button>${App.design.KINDS.artwall ? '<button type="button" class="btn" data-act="wall-art" title="이 벽의 길이·높이로 아트월(템바·웨인스코팅·타일·니치·간접조명)을 설계 모드에서 만듦 — 틀·바탕판·마감재 수량이 나옴">아트월로 디자인 (설계)</button>' : ''}</div>` : ''}
       ${has ? `<div class="field-grid">
         ${selectField('f-wallImageSide', '붙이는 면', [['both', '양쪽 면'], ['left', '한쪽 면'], ['right', '반대쪽 면']], commonText((w) => w.imageSide || 'both'))}
         ${selectField('f-wallImageFit', '채우는 방법', [['fit', '사진 다 보이게'], ['cover', '벽에 꽉 채우기'], ['stretch', '벽 크기로 늘이기'], ['tile', '무늬처럼 반복']], commonText((w) => w.imageFit || 'fit'))}
@@ -1588,6 +1588,16 @@
           App.designUI.add('archwall', { W: L, H: Hh, T: Tt, ops }, `벽 ${L.toLocaleString('ko-KR')} 아치`);
           App.plan.fitToContent();
           App.ui.toast('이 벽 크기로 아치 벽 설계를 만들었습니다. 개구부를 고친 뒤 ‘사물로 등록 → 인테리어에 놓기’로 그 자리에 놓으세요.');
+          break;
+        }
+        case 'wall-art': { // 이 벽 길이·높이로 아트월 설계를 만들고 설계 모드로 (벽 앞에 덧대는 틀 + 바탕판 + 마감)
+          const w = els[0];
+          if (!w || !App.designUI) break;
+          const L = Math.round(G.dist(w.start, w.end)), Hh = Math.round(w.height || App.settings.wallHeight || 2400);
+          App.modes.set('design', true);
+          App.designUI.add('artwall', { W: Math.max(600, L), H: Hh, T: 39 }, `벽 ${L.toLocaleString('ko-KR')} 아트월`);
+          App.plan.fitToContent();
+          App.ui.toast('이 벽 크기로 아트월 설계를 만들었습니다. 속성의 ‘구역(마감)’에서 템바·웨인스코팅·타일을 고르고 ‘개구부·선반’에서 니치·TV 자리를 넣으세요.');
           break;
         }
         case 'wall-image':

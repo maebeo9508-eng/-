@@ -1,7 +1,9 @@
 /* 설계: 가구·프레임·전광판을 치수(값)로 만들고 부재(판재·각재·파이프)와 재단표를 낸다. 화면은 design-ui.js, 그림은 design-draw.js.
    좌표(mm): X 폭(왼쪽→오른쪽), Y 깊이(앞 0 → 뒤), Z 높이(바닥 0 → 위)
    부재: 상자 { s:'box', n(이름), m(자재), role, x, y, z, w(X 길이), d(Y 길이), h(Z 길이), axis(막대의 길이 방향) }
-         비스듬한 막대 { s:'bar', n, m, role:'bar', a:[x,y,z], b:[x,y,z] } — 단면은 자재의 sw×sh
+           + 기울임 { ra:'x'|'y'|'z'(돌리는 축), rd(도) } — 가운데를 축으로 돌린 상자. w·d·h는 돌리기 전의 재단 치수 그대로 (사선 선반·등받이)
+         비스듬한 막대 { s:'bar', n, m, role:'bar', a:[x,y,z], b:[x,y,z] } — 단면은 자재의 sw×sh. tp(0.2~1): 끝 b의 단면 비율 (가늘어지는 다리)
+         다각형 판·휘는 띠 { s:'poly'|'arc', …, pts, ax } — ax: 윤곽이 놓인 면을 뚫고 가는 축. 'y'(기본, 앞에서 본 윤곽) · 'z'(위에서 본 윤곽: 육각 상판) · 'x'(옆에서 본 윤곽: 사다리꼴 옆판)
    설계물(도면 요소 type 'design'): { kind, name, p(값), parts(직접 넣은 부재) } */
 (function () {
   'use strict';
@@ -25,6 +27,9 @@
     { id: 'pvc5', name: '포맥스 5T', t: 5, color: '#f5f5f3', dens: 550 },
     { id: 'gyp95', name: '석고보드 9.5T', t: 9.5, color: '#efeee9', dens: 700, sw: 1800, sh: 900 }, // 원장 900 × 1800
     { id: 'bend5', name: '휨합판 5T', t: 5, color: '#e2cba0', dens: 520, bend: true },                // 곡면(아치 안쪽)에 휘어 붙이는 합판
+    { id: 'gls18', name: '집성목 18T', t: 18, color: '#dcb785', dens: 500 },                            // 가구 상판·선반 (원목 집성판 1220 × 2440)
+    { id: 'gls24', name: '집성목 24T', t: 24, color: '#dcb785', dens: 500 },
+    { id: 'gls30', name: '집성목 30T', t: 30, color: '#dcb785', dens: 500 },
   ];
   const r2 = (v) => Math.round(v * 100) / 100;
   const steel = (sw, sh, t) => r2((sw * sh - (sw - 2 * t) * (sh - 2 * t)) * 7.85e-3 * 0.97); // kg/m (모서리 둥글림 어림)
@@ -42,6 +47,9 @@
     { id: 'wood45', name: '각재 45×45', sw: 45, sh: 45, dens: 500, stock: 3600, color: '#c9a36b' },
     { id: 'wood2x4', name: '구조목 38×89 (투바이포)', sw: 38, sh: 89, dens: 480, stock: 3600, color: '#d1ad78' },
     { id: 'rod25', name: '옷걸이 봉 Ø25', sw: 25, sh: 25, kgm: 0.6, metal: true, round: true, stock: 3000, color: '#b9bec4' },
+    { id: 'wood2x2', name: '구조목 38×38 (투바이투)', sw: 38, sh: 38, dens: 480, stock: 3600, color: '#d1ad78' },
+    { id: 'wood3060', name: '각재 30×60 (간주)', sw: 30, sh: 60, dens: 500, stock: 3600, color: '#c9a36b' },
+    { id: 'wood60', name: '각재 60×60', sw: 60, sh: 60, dens: 500, stock: 3600, color: '#c9a36b' },
   ];
   BARS.forEach((b) => {
     if (b.kgm == null) b.kgm = b.t ? (b.round ? r2(Math.PI * (b.sw - b.t) * b.t * 7.85e-3) : steel(b.sw, b.sh, b.t)) : r2(((b.sw * b.sh) / 1e6) * b.dens);
@@ -74,10 +82,16 @@
   }
   const brace = (n, m, a, b, o = {}) => ({ s: 'bar', n, m, role: 'bar', a: a.map(r1), b: b.map(r1), ...o });
 
-  /* ── 곡선 부재 (아치 벽·니치·아치문) ──
-     poly: 앞에서 본 윤곽(다각형)을 Y로 d만큼 민 판. { s: 'poly', x, y, z, w, d, h, pts: [[u, v]…] } — 윤곽 점은 (x + u, z + v), 0 ≤ u ≤ w, 0 ≤ v ≤ h
-     arc:  곡선을 따라 휘어 붙이는 띠(휨합판). { s: 'arc', x, y, z, w, d, h, t, pts } — pts는 곡선(열린 선), 띠는 곡선의 왼쪽(왼→오른쪽으로 갈 때 위·바깥)으로 두께 t
+  /* ── 곡선·다각형 부재 (아치 벽·니치·아치문, 육각 상판, 사다리꼴 옆판) ──
+     poly: 윤곽(다각형)을 한 축으로 민 판. { s: 'poly', x, y, z, w, d, h, pts: [[u, v]…], ax } — ax가 없으면 'y': 앞에서 본 윤곽을 Y로 d만큼 (윤곽 점은 (x + u, z + v))
+     arc:  곡선을 따라 휘어 붙이는 띠(휨합판). { s: 'arc', x, y, z, w, d, h, t, pts, ax } — pts는 곡선(열린 선), 띠는 곡선의 왼쪽(왼→오른쪽으로 갈 때 위·바깥)으로 두께 t
+     ax 'z': 위에서 본 윤곽(u = X, v = Y)을 Z로 밂 (상판) · ax 'x': 옆에서 본 윤곽(u = Y, v = Z)을 X로 밂 (옆판)
      둘 다 x·y·z·w·d·h(둘러싼 상자)를 가져서 옮기기·크기 계산·끌기는 상자와 같게 됨 */
+  const PLANE = { x: [1, 2], y: [0, 2], z: [0, 1] }; // 윤곽이 놓인 면의 두 축 (u, v) — 미는 축은 나머지 하나
+  /** 다각형·띠의 면 두 축과 미는 축: [u축, v축, 미는 축] */
+  const planeOf = (q) => { const [ku, kv] = PLANE[q.ax] || PLANE.y; return [ku, kv, 3 - ku - kv]; };
+  /** 면의 두 축 값과 미는 축 값 → 부재 좌표 [x, y, z] */
+  const planePt = (ax, u, v, a) => { const [ku, kv] = PLANE[ax] || PLANE.y, p = [0, 0, 0]; p[ku] = u; p[kv] = v; p[3 - ku - kv] = a; return p; };
   function norm2(pts) {
     let mx = Infinity, mz = Infinity, Mx = -Infinity, Mz = -Infinity;
     pts.forEach(([u, v]) => { if (u < mx) mx = u; if (v < mz) mz = v; if (u > Mx) Mx = u; if (v > Mz) Mz = v; });
@@ -87,6 +101,14 @@
   function poly(n, m, P, y, d, o = {}) {
     const N = norm2(P);
     return { s: 'poly', n, m, role: 'panel', x: r1(N.ox), y: r1(y), z: r1(N.oz), w: Math.max(1, N.w), d: r1(d), h: Math.max(1, N.h), pts: N.pts, ...o };
+  }
+  /** 다른 면의 다각형 판: ax 면의 윤곽 P(절대 [u, v])를 그 축으로 a0부터 두께 t만큼 밂. ax 'y'는 poly()와 같음 */
+  function polyOn(ax, n, m, P, a0, t, o = {}) {
+    if (ax !== 'x' && ax !== 'z') return poly(n, m, P, a0, t, o);
+    const N = norm2(P), [ku, kv] = PLANE[ax], lo = [0, 0, 0], sz = [0, 0, 0];
+    lo[ku] = N.ox; lo[kv] = N.oz; lo[3 - ku - kv] = a0;
+    sz[ku] = Math.max(1, N.w); sz[kv] = Math.max(1, N.h); sz[3 - ku - kv] = t;
+    return { s: 'poly', n, m, role: 'panel', ax, x: r1(lo[0]), y: r1(lo[1]), z: r1(lo[2]), w: r1(sz[0]), d: r1(sz[1]), h: r1(sz[2]), pts: N.pts, ...o };
   }
   /** 곡선(절대 [x, z])의 띠 다각형: 곡선 + 왼쪽으로 t만큼 띄운 선(거꾸로) */
   function bandOf(C, t) {
@@ -103,10 +125,24 @@
     const N = norm2(bandOf(C, t));
     return { s: 'arc', n, m, role: 'panel', x: r1(N.ox), y: r1(y), z: r1(N.oz), w: Math.max(1, N.w), d: r1(d), h: Math.max(1, N.h), t: r1(t), pts: C.map(([u, v]) => [r1(u - N.ox), r1(v - N.oz)]), ...o };
   }
-  /** 앞에서 본 윤곽 (절대 [x, z]) */
-  const outline2 = (q) => (q.s === 'poly' ? q.pts.map(([u, v]) => [q.x + u, q.z + v])
-    : q.s === 'arc' ? bandOf(q.pts.map(([u, v]) => [q.x + u, q.z + v]), q.t)
-      : [[q.x, q.z], [q.x + q.w, q.z], [q.x + q.w, q.z + q.h], [q.x, q.z + q.h]]);
+  /** 다른 면의 휘는 띠: ax 면의 곡선 C(절대 [u, v])를 따라, 그 축으로 a0부터 폭 len. 띠는 곡선의 왼쪽으로 두께 t (둥근 카운터 앞판) */
+  function arcOn(ax, n, m, C, a0, len, t, o = {}) {
+    if (ax !== 'x' && ax !== 'z') return arcPart(n, m, C, a0, len, t, o);
+    const N = norm2(bandOf(C, t)), [ku, kv] = PLANE[ax], lo = [0, 0, 0], sz = [0, 0, 0];
+    lo[ku] = N.ox; lo[kv] = N.oz; lo[3 - ku - kv] = a0;
+    sz[ku] = Math.max(1, N.w); sz[kv] = Math.max(1, N.h); sz[3 - ku - kv] = len;
+    return { s: 'arc', n, m, role: 'panel', ax, x: r1(lo[0]), y: r1(lo[1]), z: r1(lo[2]), w: r1(sz[0]), d: r1(sz[1]), h: r1(sz[2]), t: r1(t), pts: C.map(([u, v]) => [r1(u - N.ox), r1(v - N.oz)]), ...o };
+  }
+  /** 윤곽 (그 면 두 축의 절대 좌표 — ax가 없으면 앞에서 본 [x, z]) */
+  const outline2 = (q) => {
+    if (q.s !== 'poly' && q.s !== 'arc') return [[q.x, q.z], [q.x + q.w, q.z], [q.x + q.w, q.z + q.h], [q.x, q.z + q.h]];
+    const [ku, kv] = planeOf(q), lo = [q.x, q.y, q.z], P = q.pts.map(([u, v]) => [lo[ku] + u, lo[kv] + v]);
+    return q.s === 'poly' ? P : bandOf(P, q.t);
+  };
+  /** 다각형·띠의 미는 축 범위 [a0, a1]과 두께(판은 미는 길이, 띠는 t) */
+  const spanOf = (q) => { const ka = planeOf(q)[2], a0 = [q.x, q.y, q.z][ka]; return [a0, a0 + [q.w, q.d, q.h][ka]]; };
+  /** 다각형의 넓이 (mm²) */
+  const polyArea = (P) => { let A = 0; P.forEach((p, i) => { const r = P[(i + 1) % P.length]; A += p[0] * r[1] - r[0] * p[1]; }); return Math.abs(A) / 2; };
   /** 휘어 붙이는 띠의 길이 (곡선을 따라) */
   const arcLen = (q) => { let L = 0; for (let i = 0; i + 1 < q.pts.length; i++) L += Math.hypot(q.pts[i + 1][0] - q.pts[i][0], q.pts[i + 1][1] - q.pts[i][1]); return L; };
   /** 다각형을 세로 띠로 나눔: [[xa, xb, 아래a, 아래b, 위a, 위b]…] — 띠 안에는 꼭짓점이 없어서 위·아래 선이 곧음 (3D 모형용) */
@@ -147,21 +183,32 @@
   /** 둥근 면의 두 축 값과 밀어낸 축 값 → 부재 좌표 [x, y, z] */
   const rndPoint = (q, u, v, a) => { const [ku, kv] = RND_AX[q.ax] || RND_AX.z, p = [0, 0, 0]; p[ku] = u; p[kv] = v; p[3 - ku - kv] = a; return p; };
   /** 3D 모형을 만들 육면체들 (각각 corners와 같은 차례의 여덟 구석) */
+  /** 세로 띠 하나(polyStrips의 한 줄)를 축 ax로 a0~a1 민 육면체 (구석 차례는 상자와 같게: 아래 넷 → 위 넷) */
+  const stripHex = (ax, [ua, ub, ba, bb, ta, tb], a0, a1) => (ax === 'x' ? [[a0, ua, ba], [a1, ua, ba], [a1, ub, bb], [a0, ub, bb], [a0, ua, ta], [a1, ua, ta], [a1, ub, tb], [a0, ub, tb]]
+    : ax === 'y' ? [[ua, a0, ba], [ub, a0, bb], [ub, a1, bb], [ua, a1, ba], [ua, a0, ta], [ub, a0, tb], [ub, a1, tb], [ua, a1, ta]]
+      : [[ua, ba, a0], [ub, bb, a0], [ub, tb, a0], [ua, ta, a0], [ua, ba, a1], [ub, bb, a1], [ub, tb, a1], [ua, ta, a1]]);
   function hexes(q) {
     const y0 = q.y, y1 = q.y + q.d;
     if (q.s === 'rnd') { // 둥근 면을 띠로 나눠 밀어냄 (구석 차례는 상자와 같게: 아래 넷(낮은 z) → 위 넷)
       const [ku, kv] = RND_AX[q.ax] || RND_AX.z, ka = 3 - ku - kv, a0 = [q.x, q.y, q.z][ka], a1 = a0 + [q.w, q.d, q.h][ka];
-      return polyStrips(rndOutline(q)).filter((st) => st[4] - st[2] > 0.2 || st[5] - st[3] > 0.2).map(([ua, ub, ba, bb, ta, tb]) => {
-        if (q.ax === 'x') return [[a0, ua, ba], [a1, ua, ba], [a1, ub, bb], [a0, ub, bb], [a0, ua, ta], [a1, ua, ta], [a1, ub, tb], [a0, ub, tb]];
-        if (q.ax === 'y') return [[ua, a0, ba], [ub, a0, bb], [ub, a1, bb], [ua, a1, ba], [ua, a0, ta], [ub, a0, tb], [ub, a1, tb], [ua, a1, ta]];
-        return [[ua, ba, a0], [ub, bb, a0], [ub, tb, a0], [ua, ta, a0], [ua, ba, a1], [ub, bb, a1], [ub, tb, a1], [ua, ta, a1]];
-      });
+      return polyStrips(rndOutline(q)).filter((st) => st[4] - st[2] > 0.2 || st[5] - st[3] > 0.2).map((st) => stripHex(q.ax === 'x' || q.ax === 'y' ? q.ax : 'z', st, a0, a1));
     }
+    const side = (q.s === 'poly' || q.s === 'arc') && (q.ax === 'x' || q.ax === 'z'); // 앞이 아닌 면(위·옆)에 놓인 윤곽
     if (q.s === 'poly') {
+      if (side) { const [a0, a1] = spanOf(q); return polyStrips(outline2(q)).filter((s) => s[4] - s[2] > 0.2 || s[5] - s[3] > 0.2).map((st) => stripHex(q.ax, st, a0, a1)); }
       return polyStrips(outline2(q)).filter((s) => s[4] - s[2] > 0.2 || s[5] - s[3] > 0.2)
         .map(([xa, xb, ba, bb, ta, tb]) => [[xa, y0, ba], [xb, y0, bb], [xb, y1, bb], [xa, y1, ba], [xa, y0, ta], [xb, y0, tb], [xb, y1, tb], [xa, y1, ta]]);
     }
     if (q.s === 'arc') {
+      if (side) { // 곡선 토막마다 육면체: 미는 방향을 뒤집어 놓아 바깥 면이 바깥을 보게 (앞 면의 띠와 같은 손 방향)
+        const [ku, kv] = planeOf(q), lo = [q.x, q.y, q.z], [a0, a1] = spanOf(q), P3 = (p, a) => planePt(q.ax, p[0], p[1], a);
+        const C = q.pts.map(([u, v]) => [lo[ku] + u, lo[kv] + v]), n = C.length, O = bandOf(C, q.t).slice(n).reverse(), out = [];
+        for (let i = 0; i + 1 < n; i++) {
+          const a = C[i], b = C[i + 1], c = O[i], e = O[i + 1];
+          out.push([P3(a, a1), P3(b, a1), P3(b, a0), P3(a, a0), P3(c, a1), P3(e, a1), P3(e, a0), P3(c, a0)]);
+        }
+        return out;
+      }
       const C = q.pts.map(([u, v]) => [q.x + u, q.z + v]), n = C.length, O = bandOf(C, q.t).slice(n).reverse(), out = [];
       for (let i = 0; i + 1 < n; i++) {
         const a = C[i], b = C[i + 1], c = O[i], e = O[i + 1];
@@ -318,7 +365,86 @@
     };
   }
 
+  /* 테이블의 상판 모양·다리 모양 (네모 상판 + 곧은 다리가 아닐 때는 tableX가 만듦) */
+  const TABLE_TOPS = [['rect', '네모'], ['rr', '둥근 모서리'], ['round', '원형·타원'], ['hex', '육각'], ['oct', '팔각'], ['trap', '사다리꼴 (앞이 좁게)']];
+  const TABLE_LEGS = [['straight', '곧은 다리'], ['taper', '테이퍼 (끝이 가늘게)'], ['splay', '벌어진 다리 (끝이 가늘게)'], ['x', 'X자 다리 (양 끝)'], ['cross', '가운데 기둥 + 십자 받침']];
+  /** 다리 막대: 위 → 바닥. 끝 단면이 기울어 바닥 아래로 내려간 만큼 끝을 올림 */
+  function legBar(n, m, top, bot, tp) {
+    const mk = (b) => brace(n, m, top, b, tp < 1 ? { tp } : {});
+    let q = mk(bot);
+    const low = Math.min(...corners(q).slice(4).map((c) => c[2]));
+    if (low < bot[2] - 0.05) q = mk([bot[0], bot[1], bot[2] + (bot[2] - low)]);
+    return q;
+  }
+  /** 비스듬한 막대의 끝 단면이 z0 아래·z1 위로 나가지 않게 양 끝을 길이 방향으로 줄임 (바닥·상판에 닿는 다리) */
+  function fitBar(q, z0, z1) {
+    const c = corners(q), len = lenOf(q) || 1, u = q.b.map((v, i) => (v - q.a[i]) / len);
+    if (Math.abs(u[2]) < 0.05) return q;
+    const pull = (pt, pts, dir) => {
+      const need = Math.max(z0 - Math.min(...pts.map((v) => v[2])), Math.max(...pts.map((v) => v[2])) - z1);
+      return need > 0.05 ? pt.map((v, i) => r1(v + (dir * u[i] * need) / Math.abs(u[2]))) : pt;
+    };
+    return { ...q, a: pull(q.a, c.slice(0, 4), 1), b: pull(q.b, c.slice(4), -1) };
+  }
+  function tableX(p, shape, legs) {
+    const W = num(p.W, 1200, 300, 4000), D = num(p.D, 600, 300, 2000), H = num(p.H, 720, 200, 1500);
+    const T = sheet(p.top), tt = T.t, L = bar(p.leg), inset = num(p.inset, 30, 0, 300), lh = H - tt, cx = W / 2, cy = D / 2;
+    const parts = [], zt = r1(H - tt), rnd = (o) => ({ s: 'rnd', n: '상판', m: T.id, role: 'panel', x: 0, y: 0, z: zt, w: r1(W), d: r1(D), h: tt, ax: 'z', ...o });
+    const trapK = Math.min(W * 0.15, W / 2 - 150);
+    if (shape === 'round') parts.push(rnd({ full: true, r: 0 }));
+    else if (shape === 'rr') parts.push(rnd({ r: r1(num(p.rr, 60, 5, Math.min(W, D) / 2)) }));
+    else if (shape === 'hex') parts.push(polyOn('z', '상판', T.id, [[0, D / 2], [W / 4, 0], [(3 * W) / 4, 0], [W, D / 2], [(3 * W) / 4, D], [W / 4, D]], H - tt, tt, { pg: true }));
+    else if (shape === 'oct') { const c = Math.min(W, D) * 0.2929; parts.push(polyOn('z', '상판', T.id, [[c, 0], [W - c, 0], [W, c], [W, D - c], [W - c, D], [c, D], [0, D - c], [0, c]], H - tt, tt, { pg: true })); }
+    else if (shape === 'trap') parts.push(polyOn('z', '상판', T.id, [[trapK, 0], [W - trapK, 0], [W, D], [0, D]], H - tt, tt, { pg: true }));
+    else parts.push(box('상판', T.id, 0, 0, H - tt, W, D, tt));
+    // 다리 자리 (상판 밑 가운데 점): 네모·둥근 모서리는 들여쓰기만큼, 원·육각·팔각은 상판 안쪽으로
+    const inner = shape === 'round' || shape === 'oct' ? 0.6 : shape === 'hex' ? 0.56 : 0;
+    const ax = inner ? (W / 2) * inner : W / 2 - inset - L.sw / 2 - (shape === 'trap' ? trapK * 0.5 : 0), ay = inner ? (D / 2) * inner : D / 2 - inset - L.sh / 2;
+    if (ax < L.sw || ay < L.sh || lh < 100) return { parts, hw: [], info: [['치수', '너무 작음', '다리가 들어갈 자리가 없습니다']] };
+    const tops = [[cx - ax, cy - ay], [cx + ax, cy - ay], [cx - ax, cy + ay], [cx + ax, cy + ay]];
+    const hw = [], info = [];
+    if (legs === 'cross') { // 가운데 기둥 + 바닥·상판 밑 십자 받침
+      const bl = Math.min(W, D) * 0.62, tl = Math.min(W, D) * 0.5;
+      parts.push(rail('십자 받침 (바닥)', L.id, 'x', cx - bl / 2, cy - L.sw / 2, 0, bl), rail('십자 받침 (바닥)', L.id, 'y', cx - L.sw / 2, cy - bl / 2, 0, bl));
+      parts.push(rail('가운데 기둥', L.id, 'z', cx - L.sw / 2, cy - L.sh / 2, L.sh, lh - 2 * L.sh));
+      parts.push(rail('십자 받침 (상판 밑)', L.id, 'x', cx - tl / 2, cy - L.sw / 2, lh - L.sh, tl), rail('십자 받침 (상판 밑)', L.id, 'y', cx - L.sw / 2, cy - tl / 2, lh - L.sh, tl));
+      hw.push({ n: '상판 고정 철물 (8자 철물)', q: 4 }, { n: L.metal ? '받침 캡 (바닥)' : '받침 굽 (펠트)', q: 4 });
+      info.push(['기둥 길이', `${r1(lh - 2 * L.sh)} mm`, L.name], ['십자 받침', `${r1(bl)} / ${r1(tl)} mm`, '바닥 / 상판 밑 · 가운데에서 반턱으로 겹침']);
+    } else if (legs === 'x') { // X자 다리: 양 끝에서 두 막대가 엇갈림 + 가운데를 잇는 가로대
+      [cx - ax, cx + ax].forEach((x) => {
+        parts.push(fitBar(brace('X자 다리', L.id, [x - L.sw / 2, cy - ay, 0], [x - L.sw / 2, cy + ay, lh - L.sh]), 0, lh - L.sh), fitBar(brace('X자 다리', L.id, [x + L.sw / 2, cy + ay, 0], [x + L.sw / 2, cy - ay, lh - L.sh]), 0, lh - L.sh));
+        parts.push(rail('상판 받침 (옆)', L.id, 'y', x - L.sw / 2, cy - ay - L.sh / 2, lh - L.sh, 2 * ay + L.sh));
+      });
+      parts.push(rail('가로대 (가운데)', L.id, 'x', cx - ax + L.sw, cy - L.sw / 2, (lh - L.sh) / 2 - L.sh / 2, 2 * ax - 2 * L.sw));
+      hw.push({ n: '상판 고정 철물 (8자 철물)', q: 6 }, { n: '볼트·너트 (X자 가운데)', q: 2 }, { n: L.metal ? '다리 캡 (바닥)' : '다리 굽 (펠트)', q: 4 });
+      info.push(['X자 다리', `${r1(lenOf(parts[parts.length - 2 - 3]))} mm`, `${L.name} · 4개 · 가운데에서 엇갈림 (끝은 바닥·받침에 맞춰 비스듬히)`]);
+    } else {
+      const tp = legs === 'straight' ? 1 : num(p.taper, 60, 30, 100) / 100, k = legs === 'splay' ? Math.tan((num(p.splay, 8, 0, 25) * Math.PI) / 180) : 0;
+      let len = lh;
+      tops.forEach(([x, y]) => {
+        if (legs === 'straight') { parts.push(rail('다리', L.id, 'z', x - L.sw / 2, y - L.sh / 2, 0, lh)); return; }
+        const q = legBar('다리', L.id, [x, y, lh], [x + Math.sign(x - cx) * k * lh * Math.SQRT1_2, y + Math.sign(y - cy) * k * lh * Math.SQRT1_2, 0], tp);
+        parts.push(q); len = lenOf(q);
+      });
+      if (p.apron !== false) { // 위 가로대: 다리 윗자리 사이
+        const z = lh - L.sh, lx = 2 * ax - L.sw, ly = 2 * ay - L.sh;
+        if (lx > 20) parts.push(rail('가로대 (앞·뒤)', L.id, 'x', cx - ax + L.sw / 2, cy - ay - L.sw / 2, z, lx), rail('가로대 (앞·뒤)', L.id, 'x', cx - ax + L.sw / 2, cy + ay - L.sw / 2, z, lx));
+        if (ly > 20) parts.push(rail('가로대 (옆)', L.id, 'y', cx - ax - L.sw / 2, cy - ay + L.sh / 2, z, ly), rail('가로대 (옆)', L.id, 'y', cx + ax - L.sw / 2, cy - ay + L.sh / 2, z, ly));
+      }
+      hw.push({ n: L.metal ? '상판 고정 브래킷' : '상판 고정 철물 (8자 철물)', q: 6 }, { n: L.metal ? '다리 캡 (바닥)' : '다리 굽 (펠트)', q: 4 });
+      info.push(['다리 길이', `${r1(len)} mm`, `${L.name}${tp < 1 ? ` · 끝 ${Math.round(tp * 100)}%로 가늘게` : ''}${k ? ` · ${r1(num(p.splay, 8, 0, 25))}° 벌어짐` : ''}`], ['다리 사이', `${r1(2 * ax - L.sw)} × ${r1(2 * ay - L.sh)} mm`, '상판 밑에서 안쪽 치수']);
+    }
+    const b0 = bounds(parts); // 벌어진 다리가 상판 밖으로 나가면 왼쪽·앞 끝이 0이 되게 옮김
+    const dx = b0.min[0] < -0.05 ? -b0.min[0] : 0, dy = b0.min[1] < -0.05 ? -b0.min[1] : 0;
+    const moved = dx || dy ? parts.map((q) => (q.s === 'bar' ? { ...q, a: [r1(q.a[0] + dx), r1(q.a[1] + dy), q.a[2]], b: [r1(q.b[0] + dx), r1(q.b[1] + dy), q.b[2]] } : { ...q, x: r1(q.x + dx), y: r1(q.y + dy) })) : parts;
+    info.unshift(['상판', `${r1(W)} × ${r1(D)} mm`, `${(TABLE_TOPS.find((x) => x[0] === shape) || TABLE_TOPS[0])[1]} · ${T.name}`]);
+    const bm = bounds(moved);
+    return { parts: moved, hw, info, cam: -0.6, chain: { x: [0, r1(bm.max[0])], y: [0, r1(bm.max[1])], z: [0, r1(lh), r1(H)] } };
+  }
+
   function table(p) {
+    const shape = TABLE_TOPS.some((x) => x[0] === p.shape) ? p.shape : 'rect', legs = TABLE_LEGS.some((x) => x[0] === p.legs) ? p.legs : 'straight';
+    if (shape !== 'rect' || legs !== 'straight') return tableX(p, shape, legs);
     const W = num(p.W, 1200, 300, 4000), D = num(p.D, 600, 300, 2000), H = num(p.H, 720, 200, 1500);
     const T = sheet(p.top), tt = T.t, L = bar(p.leg), inset = num(p.inset, 30, 0, 300);
     const parts = [box('상판', T.id, 0, 0, H - tt, W, D, tt)];
@@ -358,7 +484,37 @@
     return { parts, hw: [{ n: P.metal ? '기둥 캡·조절발' : '조절발', q: 4 }], info: [['단 사이', `${r1(step - P.sh - Bd.t)} mm`, `${levels}단 · 판 위에서 다음 가로대 아래까지`], ['선반 판', `${r1(lx)} × ${r1(D)} mm`, '기둥 사이']] };
   }
 
+  /** 둥근 모서리 카운터: 앞판 양 끝을 반지름 R로 둥글게 (휨합판 + 곡면 리브), 윗판·작업대도 같은 곡선으로 */
+  function counterR(p, R0) {
+    const W = num(p.W, 1800, 600, 5000), D = num(p.D, 600, 300, 1200), H = num(p.H, 1050, 600, 1400);
+    const S = sheet(p.mat), t = S.t, wh = num(p.work, 720, 400, H - 100), LN = sheet('bend5'), lt = LN.t, RB = sheet('ply12');
+    const R = Math.max(60, Math.min(R0, D - 80, W / 2 - 150)), topD = Math.max(num(p.topD, 300, 100, D), R + 30), f = finish(p.fin), P = (q) => paint(q, f);
+    const arc = (cx0, cy0, r, a0, a1, n = 14) => Array.from({ length: n + 1 }, (_, i) => { const a = ((a0 + ((a1 - a0) * i) / n) * Math.PI) / 180; return [cx0 + r * Math.cos(a), cy0 + r * Math.sin(a)]; });
+    const left = (r) => arc(R, R, r, 180, 270), right = (r) => arc(W - R, R, r, 270, 360); // 위에서 본 앞 모서리 (앞이 y = 0)
+    const led = p.ledF === 'base' && !!App.ledstrip, toe = led ? 60 : 0;                  // 바닥 간접조명: 앞판을 띄우고 그 밑에 LED
+    const parts = [
+      P(box('앞판', S.id, R, 0, toe, W - 2 * R, t, H - t - toe)),
+      P(arcOn('z', '둥근 앞판 (휨합판)', LN.id, left(R), toe, H - t - toe, lt)), P(arcOn('z', '둥근 앞판 (휨합판)', LN.id, right(R), toe, H - t - toe, lt)),
+      P(box('옆판', S.id, 0, R, 0, t, D - R, H - t)), P(box('옆판', S.id, W - t, R, 0, t, D - R, H - t)),
+      P(polyOn('z', '윗판 (손님 쪽)', S.id, [...left(R), ...right(R), [W, topD], [0, topD]], H - t, t)),
+      polyOn('z', '작업대', S.id, [...left(R - lt), ...right(R - lt), [W - t, D], [t, D]].map(([x, y]) => [Math.max(t, Math.min(W - t, x)), Math.max(lt, y)]), wh - t, t),
+    ];
+    // 곡면 리브: 휨합판을 받치는 부채꼴 (모서리마다 아래·작업대 밑·위)
+    [toe, wh - t - RB.t, H - t - RB.t].forEach((z) => { parts.push(polyOn('z', '곡면 리브', RB.id, [...left(R - lt), [R, R]], z, RB.t), polyOn('z', '곡면 리브', RB.id, [...right(R - lt), [W - R, R]], z, RB.t)); });
+    if (p.shelf !== false) parts.push(box('아래 선반', S.id, R, t, 300, W - 2 * R, Math.max(100, D - t - 60), t));
+    const mids = Math.max(0, Math.ceil((W - 2 * R) / 1200) - 1), bw = (W - 2 * R - mids * t) / (mids + 1);
+    for (let i = 0; i < mids; i++) parts.push(box('칸막이', S.id, R + bw * (i + 1) + t * i, t, 0, t, D - t, wh - t));
+    const hw = [{ n: '조절발', q: 4 + mids * 2 }, { n: '목공 본드 (휨합판·리브)', q: 1 }];
+    if (led) parts.push(...ledParts([...left(R - 14), ...right(R - 14)].map(([x, y]) => [x, y, toe - 12]), App.ledstrip.spec(p), 'F1')); // 띄운 앞판 밑을 따라 (바닥을 비춤)
+    return {
+      parts, hw, cam: -0.55,
+      spec: [f.color ? `겉: ${f.name}` : `겉: ${S.name}`, `둥근 모서리: ${LN.name} R${Math.round(R)}`],
+      info: [['작업대 높이', `${r1(wh)} mm`, '앉아서 쓰는 높이'], ['손님 쪽 윗판', `${r1(W)} × ${r1(topD)} mm`, `높이 ${r1(H)} · 앞 모서리 R${Math.round(R)}`], ['둥근 앞판', `${r1((Math.PI / 2) * R)} mm × 2`, '휨합판을 휘어 붙이는 길이 (모서리 하나)']],
+    };
+  }
+
   function counter(p) {
+    if (num(p.rc, 0, 0, 2000) >= 30) return counterR(p, num(p.rc, 0, 0, 2000));
     const W = num(p.W, 1800, 600, 5000), D = num(p.D, 600, 300, 1200), H = num(p.H, 1050, 600, 1400);
     const S = sheet(p.mat), t = S.t, wh = num(p.work, 720, 400, H - 100), topD = num(p.topD, 300, 100, D);
     const parts = [
@@ -523,11 +679,20 @@
       presets: [
         ['책상 1200', { W: 1200, D: 600, H: 720, leg: 'sq40' }], ['식탁 1600', { W: 1600, D: 800, H: 740, leg: 'wood45', inset: 60 }],
         ['작업대 1800', { W: 1800, D: 750, H: 850, leg: 'sq50', stretcher: true }], ['소파 테이블', { W: 1000, D: 500, H: 400, leg: 'sq30' }],
+        ['원형 테이블 900 (십자 받침)', { W: 900, D: 900, H: 740, shape: 'round', legs: 'cross', leg: 'wood60', top: 'gls24' }],
+        ['북유럽 식탁 1600 (벌어진 테이퍼 다리)', { W: 1600, D: 800, H: 740, shape: 'rr', rr: 80, legs: 'splay', splay: 7, taper: 60, leg: 'wood60', top: 'gls30', inset: 90 }],
+        ['육각 테이블 1200', { W: 1200, D: 1040, H: 730, shape: 'hex', legs: 'splay', splay: 8, taper: 65, leg: 'wood45', top: 'gls24' }],
+        ['X자 다리 식탁 1800', { W: 1800, D: 850, H: 750, legs: 'x', leg: 'wood60', top: 'gls30', inset: 180 }],
+        ['사이드 테이블 500 (테이퍼 다리)', { W: 500, D: 400, H: 550, legs: 'taper', taper: 55, leg: 'wood45', top: 'gls18', inset: 20 }],
       ],
       fields: [
         { k: 'W', label: '폭', unit: 'mm' }, { k: 'D', label: '깊이', unit: 'mm' }, { k: 'H', label: '높이', unit: 'mm' },
         { k: 'top', label: '상판', type: 'sheet', min: 12 }, { k: 'leg', label: '다리', type: 'bar' }, { k: 'inset', label: '다리 들여쓰기', unit: 'mm' },
-        { k: 'apron', label: '위 가로대 (상판 밑 틀)', type: 'check' }, { k: 'stretcher', label: '아래 가로대', type: 'check' },
+        { k: 'shape', label: '상판 모양', type: 'select', options: TABLE_TOPS, rebuild: true }, { k: 'legs', label: '다리 모양', type: 'select', options: TABLE_LEGS, rebuild: true },
+        { k: 'rr', label: '모서리 반지름', unit: 'mm', when: (q) => q.shape === 'rr' },
+        { k: 'splay', label: '다리 벌어짐', unit: '°', when: (q) => q.legs === 'splay' }, { k: 'taper', label: '다리 끝 굵기', unit: '%', when: (q) => q.legs === 'taper' || q.legs === 'splay' },
+        { k: 'apron', label: '위 가로대 (상판 밑 틀)', type: 'check', when: (q) => q.legs !== 'x' && q.legs !== 'cross' },
+        { k: 'stretcher', label: '아래 가로대', type: 'check', when: (q) => (!q.shape || q.shape === 'rect') && (!q.legs || q.legs === 'straight') },
       ],
     },
     shelf: {
@@ -543,10 +708,13 @@
     counter: {
       label: '카운터·안내 데스크', make: counter,
       defaults: { W: 1800, D: 600, H: 1050, mat: 'lpm18', work: 720, topD: 300, shelf: true },
-      presets: [['안내 데스크 1800', { W: 1800, D: 600, H: 1050 }], ['계산대 1200', { W: 1200, D: 550, H: 1000, topD: 250 }], ['등록 데스크 2400', { W: 2400, D: 700, H: 1050 }]],
+      presets: [['안내 데스크 1800', { W: 1800, D: 600, H: 1050 }], ['계산대 1200', { W: 1200, D: 550, H: 1000, topD: 250 }], ['등록 데스크 2400', { W: 2400, D: 700, H: 1050 }],
+        ['둥근 모서리 안내 데스크 2400 (LED)', { W: 2400, D: 700, H: 1050, topD: 400, rc: 300, fin: 'ivory', ledF: 'base', ledType: 'cob24', ledK: '3000' }]],
       fields: [
         { k: 'W', label: '폭', unit: 'mm' }, { k: 'D', label: '깊이', unit: 'mm' }, { k: 'H', label: '높이', unit: 'mm' },
         { k: 'mat', label: '판재', type: 'sheet', min: 12 }, { k: 'work', label: '작업대 높이', unit: 'mm' }, { k: 'topD', label: '윗판 깊이', unit: 'mm' },
+        { k: 'rc', label: '앞 모서리 둥글게 (R, 0 각진)', unit: 'mm', rebuild: true },
+        { k: 'fin', label: '겉 색', type: 'finish', when: (q) => q.rc >= 30 }, { k: 'ledF', label: 'LED (앞면)', type: 'select', options: [['none', '없음'], ['base', '아래 (앞판을 띄운 바닥 간접)']], when: (q) => q.rc >= 30 },
         { k: 'shelf', label: '아래 선반', type: 'check' },
       ],
     },
@@ -620,15 +788,21 @@
       const L = LS();
       return { id, s: 'bar', n, m: 'ledline', role: 'lite', a: q.a.slice(0, 3).map(f), b: q.b.slice(0, 3).map(f), lt: L.type(q.lt).id, k: L.temp(q.k), pf: q.pf === 'none' ? 'none' : 'alu', c: L.light(q.k), ...(q.run ? { run: String(q.run).slice(0, 24) } : {}), user: true };
     }
+    const nt = typeof q.nt === 'string' && q.nt.trim() ? { nt: q.nt.trim().slice(0, 40) } : {}; // 부재표 비고에 적을 글 (끝 30° 사선 따위)
     if (q.s === 'bar' && Array.isArray(q.a) && Array.isArray(q.b)) {
       const M = BARS.find((b) => b.id === m) ? m : 'sq50';
-      return { id, s: 'bar', n, m: M, role: 'bar', a: q.a.slice(0, 3).map(f), b: q.b.slice(0, 3).map(f), user: true };
+      const tp = Number.isFinite(+q.tp) && +q.tp > 0 && +q.tp < 1 ? { tp: Math.max(0.2, Math.round(+q.tp * 100) / 100) } : {}; // 끝 b를 가늘게 (테이퍼)
+      return { id, s: 'bar', n, m: M, role: 'bar', a: q.a.slice(0, 3).map(f), b: q.b.slice(0, 3).map(f), ...tp, ...nt, user: true };
     }
     const w = Math.max(1, f(q.w)), d = Math.max(1, f(q.d)), h = Math.max(1, f(q.h));
     const isBar = !keep && !!BARS.find((b) => b.id === m);
     const col = /^#[0-9a-f]{6}$/i.test(q.c || '') ? { c: q.c, fin: String(q.fin || '').slice(0, 20) } : {}; // 마감 색
     // 3D에서의 움직임: 문(왼쪽·오른쪽 경첩)·서랍 앞판·서랍 통. mo: 앞면이 보는 쪽(없으면 앞), mx: 서랍이 나오는 길이
-    const mv = !isBar && MOVES.includes(q.mv) ? { mv: q.mv, ...(FACES.includes(q.mo) ? { mo: q.mo } : {}), ...(Number.isFinite(+q.mx) && +q.mx > 0 ? { mx: Math.min(900, r1(+q.mx)) } : {}) } : {};
+    // 기울임: 가운데를 지나는 축(ra)으로 rd도 (−180 < rd ≤ 180). 기울인 판은 문·서랍으로 움직이지 않음
+    let rd = PLANE[q.ra] && Number.isFinite(+q.rd) ? ((((+q.rd + 180) % 360) + 360) % 360) - 180 : 0;
+    if (rd === -180) rd = 180;
+    const rot = q.s !== 'rnd' && q.s !== 'poly' && q.s !== 'arc' && Math.abs(rd) > 0.05 ? { ra: q.ra, rd: Math.round(rd * 10) / 10 } : {};
+    const mv = !isBar && !rot.ra && MOVES.includes(q.mv) ? { mv: q.mv, ...(FACES.includes(q.mo) ? { mo: q.mo } : {}), ...(Number.isFinite(+q.mx) && +q.mx > 0 ? { mx: Math.min(900, r1(+q.mx)) } : {}) } : {};
     const more = keep ? { ...(q.mn ? { mn: String(q.mn).slice(0, 40) } : {}), ...(q.gl ? { gl: true } : {}), ...(q.metal ? { metal: true } : {}) } : {};
     const eb = Number.isFinite(+q.eb) && +q.eb > 0 ? { eb: r1(+q.eb) } : {};
     if (q.s === 'rnd') { // 둥근 부재 (원·타원·모서리 R)
@@ -639,11 +813,12 @@
     if ((q.s === 'poly' || q.s === 'arc') && Array.isArray(q.pts)) { // 곡선 부재 (‘부재로 풀기’한 아치 벽 따위)
       const pts = q.pts.slice(0, 400).filter((p) => Array.isArray(p) && Number.isFinite(+p[0]) && Number.isFinite(+p[1])).map((p) => [f(p[0]), f(p[1])]);
       if (pts.length < (q.s === 'poly' ? 3 : 2)) return null;
-      const S = SHEETS.find((s) => s.id === q.m) ? q.m : 'ply9', abs = pts.map(([u, v]) => [f(q.x) + u, f(q.z) + v]);
-      const P = q.s === 'poly' ? poly(n, S, abs, f(q.y), d) : arcPart(n, S, abs, f(q.y), d, Math.max(1, Math.min(100, f(q.t) || 5)));
-      return { ...P, id, ...col, ...mv, user: true };
+      const S = SHEETS.find((s) => s.id === q.m) ? q.m : 'ply9', ax = q.ax === 'x' || q.ax === 'z' ? q.ax : 'y';
+      const [ku, kv, ka] = planeOf({ ax }), lo = [f(q.x), f(q.y), f(q.z)], th = [w, d, h][ka], abs = pts.map(([u, v]) => [lo[ku] + u, lo[kv] + v]);
+      const P = q.s === 'poly' ? polyOn(ax, n, S, abs, lo[ka], th) : arcOn(ax, n, S, abs, lo[ka], th, Math.max(1, Math.min(100, f(q.t) || 5)));
+      return { ...P, id, ...(keep === 'fix' ? { role: 'fix', m: 'fix' } : {}), ...col, ...(ax === 'y' && !keep ? mv : {}), ...(q.pg ? { pg: true } : {}), ...nt, ...eb, user: true };
     }
-    return { id, s: 'box', n, m, role: keep || (isBar ? 'bar' : 'panel'), ...(isBar ? { axis: w >= d && w >= h ? 'x' : d >= h ? 'y' : 'z' } : {}), x: f(q.x), y: f(q.y), z: f(q.z), w, d, h, ...col, ...mv, ...more, ...eb, user: true };
+    return { id, s: 'box', n, m, role: keep || (isBar ? 'bar' : 'panel'), ...(isBar ? { axis: w >= d && w >= h ? 'x' : d >= h ? 'y' : 'z' } : {}), x: f(q.x), y: f(q.y), z: f(q.z), w, d, h, ...col, ...mv, ...rot, ...more, ...eb, ...nt, user: true };
   }
   const cache = new WeakMap(); // 설계물 → { key, out }
   /** 설계물의 부재 전체(값으로 만든 것 + 직접 넣은 것)와 크기. 돌려주는 값: { parts, hw, info, size: { w, d, h }, min: [x, y, z] } */
@@ -682,7 +857,11 @@
   function corners(q) {
     if (q.s !== 'bar') {
       const { x, y, z, w, d, h } = q;
-      return [[x, y, z], [x + w, y, z], [x + w, y + d, z], [x, y + d, z], [x, y, z + h], [x + w, y, z + h], [x + w, y + d, z + h], [x, y + d, z + h]];
+      const c = [[x, y, z], [x + w, y, z], [x + w, y + d, z], [x, y + d, z], [x, y, z + h], [x + w, y, z + h], [x + w, y + d, z + h], [x, y + d, z + h]];
+      if (!tilted(q)) return c;
+      // 기울인 상자: 가운데를 지나는 축(ra)으로 rd도 — 그 축을 마주 보는 그림(y 정면·z 평면·x 측면)에서 반시계가 +
+      const [ku, kv] = PLANE[q.ra], t = (q.rd * Math.PI) / 180, ca = Math.cos(t), sa = Math.sin(t), cen = [x + w / 2, y + d / 2, z + h / 2];
+      return c.map((p) => { const du = p[ku] - cen[ku], dv = p[kv] - cen[kv], o = p.slice(); o[ku] = cen[ku] + du * ca - dv * sa; o[kv] = cen[kv] + du * sa + dv * ca; return o; });
     }
     const B = q.role === 'lite' ? { sw: q.sw || LITE.sw, sh: q.sh || LITE.sh } : bar(q.m), a = q.a, b = q.b;
     let ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
@@ -695,10 +874,14 @@
     const pl = Math.hypot(px[0], px[1], px[2]) || 1;
     px = px.map((v) => v / pl);
     const py = [uy * px[2] - uz * px[1], uz * px[0] - ux * px[2], ux * px[1] - uy * px[0]];
-    const hw = B.sw / 2, hh = B.sh / 2, out = [];
-    [a, b].forEach((c) => [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([i, j]) => out.push([c[0] + px[0] * hw * i + py[0] * hh * j, c[1] + px[1] * hw * i + py[1] * hh * j, c[2] + px[2] * hw * i + py[2] * hh * j])));
+    const hw = B.sw / 2, hh = B.sh / 2, out = [], tp = taperOf(q);
+    [a, b].forEach((c, e) => { const k = e ? tp : 1; [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([i, j]) => out.push([c[0] + px[0] * hw * k * i + py[0] * hh * k * j, c[1] + px[1] * hw * k * i + py[1] * hh * k * j, c[2] + px[2] * hw * k * i + py[2] * hh * k * j])); });
     return out;
   }
+  /** 기울인 상자인지 (ra 축으로 rd도) */
+  const tilted = (q) => q.s === 'box' && !!PLANE[q.ra] && Number.isFinite(q.rd) && Math.abs(q.rd) > 0.05;
+  /** 막대 끝 b의 단면 비율 (1이면 곧은 막대) */
+  const taperOf = (q) => (q.s === 'bar' && q.role !== 'lite' && q.tp > 0 && q.tp < 1 ? Math.max(0.2, q.tp) : 1);
   function bounds(parts) {
     const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
     parts.forEach((q) => { if (q.hd || q.halo) return; corners(q).forEach((c) => { for (let k = 0; k < 3; k++) { if (c[k] < min[k]) min[k] = c[k]; if (c[k] > max[k]) max[k] = c[k]; } }); }); // 손잡이(hd)는 크기에 안 넣음
@@ -754,7 +937,9 @@
     });
     return sheets.map((s) => ({ rects: s.rects }));
   }
-  /** 재단표: 판재(자재·마감 색·크기별), 막대(자재·길이별), 상판, 전광판, 철물, 엣지 길이, 무게 */
+  /** 부재표 비고에 적을 글: 직접 적은 글(nt), 없으면 기울인 판의 각도 */
+  const noteOf = (q) => q.nt || (tilted(q) ? `기울여 붙임 ${r1(Math.abs(q.rd))}°` : '');
+  /** 재단표: 판재(자재·마감 색·크기별), 막대(자재·길이별), 상판, 전광판, 마감재, 철물, 엣지 길이, 무게 */
   function bom(el) {
     const B = build(el);
     const panels = new Map(), bars = new Map(), tops = new Map(), lites = [];
@@ -765,10 +950,11 @@
       if (q.eb > 0) edge += q.eb;
       if (q.role === 'panel') {
         // 곡선 판은 둘러싼 네모(윤곽을 따라 자름), 휨합판 띠는 곡선 길이 × 깊이
-        const cut = q.s === 'poly' ? 'curve' : q.s === 'arc' ? 'bend' : q.s === 'rnd' ? (q.full ? 'round' : q.r >= 0.5 ? `r${q.r}` : '') : '';
-        const S = sheet(q.m), dims = cut === 'curve' ? [Math.max(q.w, q.h), Math.min(q.w, q.h), q.d] : cut === 'bend' ? [r1(arcLen(q)), q.d, q.t] : [q.w, q.d, q.h].sort((a, b) => b - a);
-        const fin = q.fin || '', key = `${S.id}|${fin}|${dims[0]}|${dims[1]}|${q.n}|${cut}`;
-        const cur = panels.get(key) || { m: S.id, g: `${S.id}|${fin}`, mat: fin ? `${S.name} · ${fin}` : S.name, fin, n: q.n, l: dims[0], w: dims[1], t: dims[2], q: 0, eb: 0, cut };
+        const cut = q.s === 'poly' ? (q.pg ? 'poly' : 'curve') : q.s === 'arc' ? 'bend' : q.s === 'rnd' ? (q.full ? 'round' : q.r >= 0.5 ? `r${q.r}` : '') : '';
+        const [ku, kv, ka] = planeOf(q), z3 = [q.w, q.d, q.h]; // 다각형·띠: 윤곽이 놓인 면의 두 치수와 미는 치수
+        const S = sheet(q.m), dims = cut === 'curve' || cut === 'poly' ? [Math.max(z3[ku], z3[kv]), Math.min(z3[ku], z3[kv]), z3[ka]] : cut === 'bend' ? [r1(arcLen(q)), z3[ka], q.t] : [q.w, q.d, q.h].sort((a, b) => b - a);
+        const fin = q.fin || '', nt = noteOf(q), key = `${S.id}|${fin}|${dims[0]}|${dims[1]}|${q.n}|${cut}|${nt}`;
+        const cur = panels.get(key) || { m: S.id, g: `${S.id}|${fin}`, mat: fin ? `${S.name} · ${fin}` : S.name, fin, n: q.n, l: dims[0], w: dims[1], t: dims[2], q: 0, eb: 0, cut, ...(nt ? { nt } : {}) };
         cur.q++;
         cur.eb += q.eb || 0;
         panels.set(key, cur);
@@ -779,8 +965,10 @@
         tops.set(key, cur);
         topKg += ((q.w * q.d * q.h) / 1e9) * (q.dens || 1700);
       } else if (q.role === 'bar') {
-        const M = bar(q.m), len = r1(lenOf(q)), key = `${M.id}|${len}|${q.n}|${q.s === 'bar' ? 'x' : ''}`;
-        const cur = bars.get(key) || { m: M.id, mat: M.name, n: q.n, len, q: 0, slant: q.s === 'bar' };
+        const M = bar(q.m), len = r1(lenOf(q)), tp = taperOf(q), nt = noteOf(q), key = `${M.id}|${len}|${q.n}|${q.s === 'bar' ? 'x' : ''}|${tp}|${nt}`;
+        // 비스듬한 막대: 두 축 넘게 기울어 있으면 끝을 각도에 맞춰 자름 (곧게 선 테이퍼 다리는 아님)
+        const slant = q.s === 'bar' && (tp === 1 || [0, 1, 2].filter((k) => Math.abs(q.a[k] - q.b[k]) > 0.5).length > 1);
+        const cur = bars.get(key) || { m: M.id, mat: M.name, n: q.n, len, q: 0, slant, ...(tp < 1 ? { taper: tp } : {}), ...(nt ? { nt } : {}) };
         cur.q++;
         bars.set(key, cur);
       }
@@ -812,7 +1000,9 @@
       lites.forEach((q) => { if (q.run) { const r = named.get(q.run) || { len: 0, type: q.lt, k: q.k, prof: q.pf }; r.len += lenOf(q); named.set(q.run, r); } else loose.push({ a: q.a, b: q.b, type: q.lt, k: q.k, prof: q.pf }); });
       lite = LS().plan([...named.values(), ...LS().chains(loose)]);
     }
-    return { panels: panelRows, bars: barRows, tops: topRows, sheets, stocks, leds, led: B.led || null, lite, hw: B.hw || [], edge: edgeM, kg: r1(kg), size: B.size, spec: B.spec || [] };
+    // 마감재(타일·살·몰딩·도장 넓이 따위): 설계 종류가 세어 준 수량 그대로 [{ n, q, u, note, trade }]
+    const fin = (B.fin || []).filter((x) => x && x.q > 0).map((x) => ({ n: String(x.n), q: Math.round(x.q * 100) / 100, u: x.u || '개', note: x.note || '', trade: x.trade || '' }));
+    return { panels: panelRows, bars: barRows, tops: topRows, sheets, stocks, leds, led: B.led || null, lite, fin, hw: B.hw || [], edge: edgeM, kg: r1(kg), size: B.size, spec: B.spec || [] };
   }
   /** 재료비: 이 기기에 적어 둔 단가(원장 한 장·원자재 한 본·엣지 1m·철물 하나)로. 돌려주는 값: { lines: [{ key, name, qty, unit, price, amount }], total, priced } */
   const PRICE_KEY = 'hjdm.dprices';
@@ -834,21 +1024,27 @@
     if (b.edge) add('edge', '엣지 밴딩', b.edge, 'm');
     if (b.led) add(`led:${b.led.cab.id}`, `LED 캐비닛 ${b.led.cab.name}`, b.led.count, '개');
     if (b.lite) b.lite.lines.forEach((l) => add(l.key, l.name, l.qty, l.unit));
+    b.fin.forEach((x) => add(`fin:${x.n}`, x.n, x.q, x.u));
     b.hw.forEach((h) => add(`hw:${h.n.replace(/\s*\d+mm/, '')}`, h.n, h.q, '개'));
     return { lines, total: lines.reduce((t, l) => t + l.amount, 0), priced: lines.filter((l) => l.price > 0).length };
   }
   /** 둥근 판의 가공 글: 'round' 원·타원, 'r50' 모서리 R50 */
   const cutNote = (cut) => (cut === 'round' ? '원·타원 — 둘러싼 네모 크기, 윤곽대로 둥글게 자름' : /^r\d/.test(cut || '') ? `모서리 R${cut.slice(1)} 둥글게` : '');
+  /** 판재 한 줄의 가공 글 (곡선·다각형·휘어 붙임·둥글게) */
+  const panelNote = (r) => (r.cut === 'curve' ? '곡선 — 둘러싼 네모 크기, 윤곽을 따라 자름' : r.cut === 'poly' ? '다각형 — 둘러싼 네모 크기, 윤곽대로 자름' : r.cut === 'bend' ? '곡선을 따라 휘어 붙임 (길이는 곡선 길이)' : cutNote(r.cut));
+  /** 각재·파이프 한 줄의 가공 글 (비스듬히·테이퍼·적어 둔 글) */
+  const barNote = (r) => [r.slant ? '비스듬히 (끝을 각도에 맞춰 자름)' : '', r.taper ? `끝을 가늘게 (테이퍼 ${Math.round(r.taper * 100)}%)` : '', r.nt || ''].filter(Boolean).join(' · ');
   /** 재단표를 표(CSV·PDF용 줄)로 */
   function bomRows(el) {
     const b = bom(el), rows = [['구분', '자재', '이름', '길이(mm)', '폭(mm)', '두께(mm)', '수량', '비고']];
-    b.panels.forEach((r) => rows.push(['판재', r.mat, r.n, r.l, r.w, r.t, r.q, r.cut === 'curve' ? '곡선 — 둘러싼 네모 크기, 윤곽을 따라 자름' : r.cut === 'bend' ? '곡선을 따라 휘어 붙임 (길이는 곡선 길이)' : cutNote(r.cut) || (r.eb ? `엣지 ${Math.round(r.eb / r.q)}mm씩` : '')]));
+    b.panels.forEach((r) => rows.push(['판재', r.mat, r.n, r.l, r.w, r.t, r.q, [panelNote(r) || (r.eb ? `엣지 ${Math.round(r.eb / r.q)}mm씩` : ''), r.nt || ''].filter(Boolean).join(' · ')]));
     b.sheets.forEach((s) => rows.push(['판재 합계', s.mat, `원장 ${s.sh}×${s.sw}`, '', '', '', s.count, `넓이 ${s.area}㎡ · 약 ${s.kg}kg · 톱날 ${KERF}mm 어림`]));
-    b.bars.forEach((r) => rows.push(['각재·파이프', r.mat, r.n, r.len, '', '', r.q, r.slant ? '비스듬히 (끝을 각도에 맞춰 자름)' : '']));
+    b.bars.forEach((r) => rows.push(['각재·파이프', r.mat, r.n, r.len, '', '', r.q, barNote(r)]));
     b.stocks.forEach((s) => rows.push(['각재·파이프 합계', s.mat, `원자재 ${s.stock / 1000}m`, s.total, '', '', s.count, `자투리 ${s.waste}mm · 약 ${s.kg}kg${s.joined ? ` · 원자재보다 긴 것 ${s.joined}개 (이어야 함)` : ''}`]));
     b.tops.forEach((t) => rows.push(['상판', t.mat, t.n, t.l, t.w, t.t, t.q, '']));
     if (b.edge) rows.push(['엣지 밴딩', '', '보이는 마구리', Math.round(b.edge * 1000), '', '', '', `약 ${b.edge}m (여유 10% 더함)`]);
     if (b.led) rows.push(['전광판', 'LED 캐비닛', `${b.led.cab.name} mm`, b.led.cab.w, b.led.cab.h, b.led.cab.depth, b.led.count, `${b.led.cols}×${b.led.rows} · 약 ${Math.round(b.led.kgScreen)}kg · 최대 ${r1(b.led.maxW / 1000)}kW`]);
+    b.fin.forEach((x) => rows.push(['마감재', '', x.n, x.u === 'm' ? Math.round(x.q * 1000) : '', '', '', x.u === 'm' || x.u === '㎡' ? '' : x.q, [`${x.q}${x.u}`, x.note].filter(Boolean).join(' · ')]));
     b.hw.forEach((h) => rows.push(['철물·부속', '', h.n, '', '', '', h.q, '']));
     if (b.lite) b.lite.lines.forEach((l) => rows.push(['LED 조명', '', l.name, l.unit === 'm' ? Math.round(l.qty * 1000) : '', '', '', l.unit === 'm' ? '' : l.qty, `${l.unit === 'm' ? `${l.qty}m · ` : `${l.unit} · `}${l.note}`]));
     if (b.lite) rows.push(['LED 조명 합계', '', b.lite.text, '', '', '', '', '어림 — 고른 제품의 사양서로 확인']);
@@ -868,7 +1064,7 @@
     const open = Math.max(0, Math.min(1, o.open || 0)), ex = Math.max(0, Math.min(1, o.explode || 0));
     const out = [];
     parts.forEach((q) => {
-      if (o.hideDoors && q.door) return;
+      if ((o.hideDoors && q.door) || q.ghost || q.wire) return; // ghost: 부재표에만 있는 부재 (같은 자리에 색 입힌 겉이 그려짐) · wire: 도면의 윤곽선만
       const M = mat(q.m) || SHEETS[0];
       const c0 = corners(q);
       const pc = q.pc || [0, 1, 2].map((k) => c0.reduce((t, c) => t + c[k], 0) / c0.length); // 닫힌 자리의 가운데 (손잡이는 문짝의 가운데)
@@ -948,6 +1144,7 @@
     sheet, bar, mat, create, build, bom, bomRows, cost, prices, setPrice, bounds, corners, lenOf, weightOf, nest1d, nest2d, toBoxes, toModel, movable, cleanPart, box, rail, brace,
     FINISHES, finish, paint, hingesFor, slideFor, addHw, doorPart, drawerParts, handles, withHandles, HANDLES, MOVES, moveOf, LITE, ledParts, poly, arcPart, bandOf, outline2, arcLen, polyStrips, hexes, num, int, r1,
     RND_AX, rndOutline, rndPoint, cutNote, sceneMap,
+    PLANE, planeOf, planePt, polyOn, arcOn, spanOf, polyArea, tilted, taperOf, noteOf, panelNote, barNote, norm2, fitBar, legBar, TABLE_TOPS, TABLE_LEGS,
     /** 도면의 설계물들 (만든 차례) */
     all: () => (App.doc ? [...App.doc.all()].filter((e) => e.type === 'design') : []),
     /** 지금 보고 있는 설계물 */

@@ -248,7 +248,7 @@
   const FIRST = { t: 'pass', w: 900, h: 2100, s: 0, head: 'round' };
   const niche = (w = 450, h = 900, s = 1000, head = 'round') => ({ t: 'niche', w, h, s, head });
   D.KINDS.archwall = {
-    label: '아치 벽·가벽 (통로·니치·아치문)', make: archwall,
+    label: '아치 벽·가벽 (통로·니치·아치문)', make: archwall, depthKey: 'T',
     defaults: { W: 2400, H: 2400, T: 120, frame: 'wood30', cover: 'ply9', sides: 'both', place: 'even', gap: 300, edge: 300, mold: 'none', mw: 60, fin: 'white', leaf: 'white', handle: 'bar', ledWall: 'none', ops: [FIRST] },
     presets: [
       ['아치 통로 벽 2400 (가운데 통로)', { ops: [FIRST] }],
