@@ -25,7 +25,7 @@ fs.mkdirSync(OUT, { recursive: true });
   // 집계: 마감재
   await add(p, 'artwall', 1); await p.waitForTimeout(300);
   await p.click('#tab-summary'); await p.waitForTimeout(300);
-  await p.evaluate(() => { const t = [...document.querySelectorAll('#pane-summary .sum-title')].find((e) => /^마감재/.test(e.textContent)); if (t) t.scrollIntoView({ block: 'start' }); }); await p.waitForTimeout(200);
+  await p.evaluate(() => { const pane = document.getElementById('pane-summary'), t = [...pane.querySelectorAll('.sum-title')].find((e) => /^마감재/.test(e.textContent)); if (t) pane.scrollTop += t.getBoundingClientRect().top - pane.getBoundingClientRect().top - 110; }); await p.waitForTimeout(200); // 붙박이 머리줄(부재표·설계도면·CSV) 아래로 제목이 보이게
   await p.screenshot({ path: path.join(OUT, `${num()}-집계-마감재-수량.png`) });
   await p.click('#tab-props'); await p.waitForTimeout(150);
   for (const [kind, i, label] of [['treeshelf', 1, '나무모양-책장'], ['hexshelf', 0, '벌집-선반'], ['ladder', 0, '사다리-선반'], ['seat', 0, '스툴-벌어진-테이퍼-다리'], ['seat', 4, '의자-기운-등받이'], ['table', 4, '원형-테이블-십자받침'], ['table', 5, '식탁-벌어진-다리'], ['table', 6, '육각-테이블'], ['table', 7, 'X자-다리-식탁'], ['counter', 3, '둥근모서리-안내데스크-LED']]) {
