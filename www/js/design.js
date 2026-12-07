@@ -366,7 +366,7 @@
   }
 
   /* 테이블의 상판 모양·다리 모양 (네모 상판 + 곧은 다리가 아닐 때는 tableX가 만듦) */
-  const TABLE_TOPS = [['rect', '네모'], ['rr', '둥근 모서리'], ['round', '원형·타원'], ['hex', '육각'], ['oct', '팔각'], ['trap', '사다리꼴 (앞이 좁게)']];
+  const TABLE_TOPS = [['rect', '네모'], ['rr', '둥근 모서리'], ['round', '원형·타원'], ['hex', '육각'], ['oct', '팔각'], ['trap', '사다리꼴 (앞이 좁게)'], ['ell', 'ㄱ자 (코너 책상)']];
   const TABLE_LEGS = [['straight', '곧은 다리'], ['taper', '테이퍼 (끝이 가늘게)'], ['splay', '벌어진 다리 (끝이 가늘게)'], ['x', 'X자 다리 (양 끝)'], ['cross', '가운데 기둥 + 십자 받침']];
   /** 다리 막대: 위 → 바닥. 끝 단면이 기울어 바닥 아래로 내려간 만큼 끝을 올림 */
   function legBar(n, m, top, bot, tp) {
@@ -445,12 +445,37 @@
   /** 테이블·책상: 상판·다리 모양에 따라 tablePlain·tableX가 만들고, 서랍·아래 선반을 골랐으면 tableExtras가 더함 */
   function table(p) {
     const shape = TABLE_TOPS.some((x) => x[0] === p.shape) ? p.shape : 'rect', legs = TABLE_LEGS.some((x) => x[0] === p.legs) ? p.legs : 'straight';
+    if (shape === 'ell') return tableEll(p, legs === 'taper' ? 'taper' : 'straight'); // ㄱ자: 다리는 곧게 서는 것만
     const nd = int(p.drawers, 0, 0, 4), low = !!p.shelf2;
     const extra = (nd > 0 || low) && tableCanExtra({ shape, legs }); // 서랍·아래 선반: 네모(둥근 모서리) 상판 + 곧게 선 다리(곧은·테이퍼)일 때
     const q = extra ? { ...p, ...(nd > 0 ? { apron: false } : {}), ...(low ? { stretcher: false } : {}) } : p; // 서랍 틀이 위 가로대를, 선반이 아래 가로대를 대신함
     const made = shape !== 'rect' || legs !== 'straight' ? tableX(q, shape, legs) : tablePlain(q);
     return extra && made.parts.length >= 5 ? tableExtras(p, made, legs, nd, low) : made;
   }
+  /** ㄱ자 책상 (코너 책상): 긴 쪽(폭 W × 깊이 D2)의 왼쪽 끝에 날개(폭 W2)가 뒤로 D까지 이어짐. 상판은 두 장을 이어 붙이고, 다리 여섯(바깥 다섯 + 안쪽 모서리)과 둘레 가로대 */
+  function tableEll(p, legs) {
+    const W = num(p.W, 1600, 900, 3000), D = num(p.D, 1400, 800, 2400), H = num(p.H, 720, 400, 1100);
+    const W2 = num(p.W2, 600, 350, W - 300), D2 = num(p.D2, 600, 350, D - 300);
+    const T = sheet(p.top), tt = T.t, L = bar(p.leg), sw = L.sw, sh = L.sh, inset = num(p.inset, 30, 0, 150), lh = H - tt;
+    const tp = legs === 'taper' ? num(p.taper, 60, 30, 100) / 100 : 1;
+    const parts = [box('상판 (긴 쪽)', T.id, 0, 0, lh, W, D2, tt, { eb: 2 * W + 2 * D2 }), box('상판 (날개)', T.id, 0, D2, lh, W2, D - D2, tt, { eb: W2 + 2 * (D - D2) })];
+    if (lh < 100 || W2 - 2 * inset < 2 * sw + 60 || D2 - 2 * inset < 2 * sh + 60) return { parts, hw: [], info: [['치수', '너무 작음', '다리가 들어갈 자리가 없습니다']] };
+    // 다리 자리 (가장 작은 구석): a 앞 왼쪽 · b 앞 오른쪽 · c 긴 쪽 뒤 오른쪽 · g 안쪽 모서리 · d 날개 뒤 오른쪽 · e 날개 뒤 왼쪽
+    const xa = inset, xb = W - inset - sw, xg = W2 - inset - sw, ya = inset, yc = D2 - inset - sh, ye = D - inset - sh;
+    const at = { a: [xa, ya], b: [xb, ya], c: [xb, yc], g: [xg, yc], d: [xg, ye], e: [xa, ye] };
+    Object.values(at).forEach(([x, y]) => parts.push(tp < 1 ? legBar('다리', L.id, [x + sw / 2, y + sh / 2, lh], [x + sw / 2, y + sh / 2, 0], tp) : rail('다리', L.id, 'z', x, y, 0, lh)));
+    if (p.apron !== false) {
+      const z = lh - sh, o = (sh - sw) / 2, RX = (n, x0, x1, y) => { if (x1 - x0 > 20) parts.push(rail(n, L.id, 'x', x0, y + o, z, x1 - x0)); }, RY = (n, x, y0, y1) => { if (y1 - y0 > 20) parts.push(rail(n, L.id, 'y', x, y0, z, y1 - y0)); };
+      RX('가로대 (앞)', xa + sw, xb, ya); RY('가로대 (오른쪽 끝)', xb, ya + sh, yc); RX('가로대 (긴 쪽 뒤)', xg + sw, xb, yc);
+      RY('가로대 (날개 안쪽)', xg, yc + sh, ye); RX('가로대 (날개 뒤)', xa + sw, xg, ye); RY('가로대 (왼쪽)', xa, ya + sh, ye);
+    }
+    const hw = [{ n: L.metal ? '상판 고정 브래킷' : '상판 고정 철물 (8자 철물)', q: 10 }, { n: '상판 이음 철물 (조인트 볼트)', q: 2 }, { n: L.metal ? '다리 캡 (바닥)' : '다리 굽 (펠트)', q: 6 }];
+    return {
+      parts, hw, cam: -0.6, chain: { x: uniq3([0, W2, W]), y: uniq3([0, D2, D]), z: uniq3([0, lh, H]) },
+      info: [['상판', `${r1(W)} × ${r1(D2)} + ${r1(W2)} × ${r1(D - D2)} mm`, `ㄱ자 · ${T.name} · 두 장을 이어 붙임`], ['다리', '6개', `길이 ${r1(lh)} mm · ${L.name}${tp < 1 ? ` · 끝 ${Math.round(tp * 100)}%로 가늘게` : ''} (안쪽 모서리에 하나)`], ['자리', `${r1(W)} × ${r1(D)} mm`, '벽 모서리에 놓는 바깥 치수']],
+    };
+  }
+  const uniq3 = (a) => [...new Set(a.map((v) => r1(v)))].sort((x, y) => x - y);
   const tableCanExtra = (q) => (!q.shape || q.shape === 'rect' || q.shape === 'rr') && (!q.legs || q.legs === 'straight' || q.legs === 'taper');
   /** 서랍(상판 밑 서랍 틀: 옆·뒤 에이프런 판 + 앞 가로대 + 칸막이)과 아래 선반(다리 자리를 따낸 판)을 더함 */
   function tableExtras(p, made, legs, nd, low) {
@@ -736,17 +761,19 @@
         ['서랍 책상 1200 (서랍 2)', { W: 1200, D: 600, H: 740, leg: 'wood45', top: 'gls24', inset: 25, drawers: 2, drawerH: 120 }],
         ['협탁 450 (서랍 1 + 아래 선반)', { W: 450, D: 400, H: 550, legs: 'taper', taper: 60, leg: 'wood45', top: 'gls18', inset: 15, drawers: 1, drawerH: 140, shelf2: true }],
         ['콘솔 1000 (서랍 2 + 아래 선반)', { W: 1000, D: 350, H: 800, legs: 'taper', taper: 65, leg: 'wood45', top: 'gls18', inset: 20, drawers: 2, drawerH: 110, shelf2: true, shelfZ: 180 }],
+        ['ㄱ자 책상 1600 × 1400 (코너)', { W: 1600, D: 1400, H: 720, shape: 'ell', W2: 600, D2: 600, leg: 'sq40', top: 'gls24', inset: 30 }],
       ],
       fields: [
         { k: 'W', label: '폭', unit: 'mm' }, { k: 'D', label: '깊이', unit: 'mm' }, { k: 'H', label: '높이', unit: 'mm' },
         { k: 'top', label: '상판', type: 'sheet', min: 12 }, { k: 'leg', label: '다리', type: 'bar' }, { k: 'inset', label: '다리 들여쓰기', unit: 'mm' },
         { k: 'shape', label: '상판 모양', type: 'select', options: TABLE_TOPS, rebuild: true }, { k: 'legs', label: '다리 모양', type: 'select', options: TABLE_LEGS, rebuild: true },
         { k: 'rr', label: '모서리 반지름', unit: 'mm', when: (q) => q.shape === 'rr' },
-        { k: 'splay', label: '다리 벌어짐', unit: '°', when: (q) => q.legs === 'splay' }, { k: 'taper', label: '다리 끝 굵기', unit: '%', when: (q) => q.legs === 'taper' || q.legs === 'splay' },
+        { k: 'D2', label: '긴 쪽 깊이', unit: 'mm', when: (q) => q.shape === 'ell' }, { k: 'W2', label: '날개 폭 (왼쪽)', unit: 'mm', when: (q) => q.shape === 'ell' },
+        { k: 'splay', label: '다리 벌어짐', unit: '°', when: (q) => q.legs === 'splay' && q.shape !== 'ell' }, { k: 'taper', label: '다리 끝 굵기', unit: '%', when: (q) => q.legs === 'taper' || (q.legs === 'splay' && q.shape !== 'ell') },
         { k: 'drawers', label: '서랍 (상판 밑)', unit: '개', int: true, when: (q) => tableCanExtra(q) }, { k: 'drawerH', label: '서랍 앞판 높이', unit: 'mm', when: (q) => tableCanExtra(q) && q.drawers > 0 },
         { k: 'doorc', label: '서랍 앞판 색', type: 'finish', when: (q) => tableCanExtra(q) && q.drawers > 0 }, { k: 'handle', label: '손잡이 (서랍)', type: 'select', options: HANDLES, when: (q) => tableCanExtra(q) && q.drawers > 0 },
         { k: 'shelf2', label: '아래 선반 (다리 사이)', type: 'check', when: (q) => tableCanExtra(q) }, { k: 'shelfZ', label: '선반 높이 (바닥에서)', unit: 'mm', optional: true, when: (q) => tableCanExtra(q) && !!q.shelf2 },
-        { k: 'apron', label: '위 가로대 (상판 밑 틀)', type: 'check', when: (q) => q.legs !== 'x' && q.legs !== 'cross' && !(tableCanExtra(q) && q.drawers > 0) },
+        { k: 'apron', label: '위 가로대 (상판 밑 틀)', type: 'check', when: (q) => q.shape === 'ell' || (q.legs !== 'x' && q.legs !== 'cross' && !(tableCanExtra(q) && q.drawers > 0)) },
         { k: 'stretcher', label: '아래 가로대', type: 'check', when: (q) => (!q.shape || q.shape === 'rect') && (!q.legs || q.legs === 'straight') && !q.shelf2 },
       ],
     },

@@ -134,7 +134,7 @@ const boxesClash = (B) => {
 {
   const K = D.KINDS.artwall, fin = (el, re) => D.bom(el).fin.find((x) => re.test(x.n));
   const el = pre('artwall', 8), B = D.build(el);
-  ok('the chevron wall is the ninth preset, the older eight keep their place', K.presets.length === 9 && /꺾인/.test(K.presets[8][0]) && /^템바/.test(K.presets[0][0]) && /아치 통로/.test(K.presets[7][0]));
+  ok('the chevron wall is the ninth preset, the older eight keep their place', K.presets.length === 11 && /꺾인/.test(K.presets[8][0]) && /^템바/.test(K.presets[0][0]) && /아치 통로/.test(K.presets[7][0]));
   ok('the boundary bends at mid height: [bottom, middle, top] offsets', JSON.stringify(B.art.zones.map((z) => [z.x0, z.x1, z.lo, z.ro])) === JSON.stringify([[0, 2300, [0, 0, 0], [0, -1000, 0]], [2300, 3600, [0, -1000, 0], [0, 0, 0]]]));
   ok('the painted side gains the triangle the slats give up', near(fin(el, /도장/).q, (1300 * 2400 + (1000 * 2400) / 2) / 1e6, 0.011), JSON.stringify(fin(el, /도장/)));
   const slats = B.parts.filter((q) => /^템바 살$/.test(q.n)), mid = slats.filter((q) => { const c = D.corners(q); return Math.min(...c.map((p) => p[2])) < 10 && Math.max(...c.map((p) => p[2])) > 2390; });

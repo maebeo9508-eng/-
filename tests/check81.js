@@ -219,7 +219,7 @@ const near = (a, b, tol = 1) => Math.abs(a - b) <= tol;
   A = await cur(p);
   const wl = await p.evaluate((id) => { const w = App.doc.get(id), G = App.geom; return Math.round(Math.hypot(w.end.x - w.start.x, w.end.y - w.start.y)); }, wid);
   ok('it makes an art wall of that wall’s length in design mode', A && A.kind === 'artwall' && A.size.w === Math.max(600, wl) && (await p.evaluate(() => App.modes.is('design'))), JSON.stringify([A && A.size, wl]));
-  for (const [tpl, n] of [['design-artwall', 6], ['design-shape', 8]]) {
+  for (const [tpl, n] of [['design-artwall', 8], ['design-shape', 12]]) {
     await p.evaluate(async (id) => { await App.projects.create('예시', id); }, tpl); await p.waitForTimeout(600);
     const list = await p.evaluate(() => App.design.all().map((e) => [e.kind, App.design.build(e).parts.length]));
     ok(`template ${tpl} opens with ${n} designs`, list.length === n && list.every((x) => x[1] > 4), JSON.stringify(list));

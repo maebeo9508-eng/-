@@ -18,6 +18,10 @@
   const ORTHO = ['front', 'top', 'side'];
   const fmt = (v) => { const r = Math.round(v * 10) / 10; return (Math.abs(r - Math.round(r)) < 0.05 ? Math.round(r) : r).toLocaleString('ko-KR'); };
 
+  /** 틀만 보기(틀 도면)가 켜져 있고 이 설계에 속 틀이 있는지 (아트월·게이트: build의 frame) */
+  const frameOn = (el, B) => !!(App.current && App.current.designFrame === true && el && el.kind !== 'model' && (B || D().build(el)).frame);
+  /** 지금 화면에 보이는 부재만 고르는 조건 (문짝 떼기 · 틀만 보기). 다 보이면 null */
+  const visNow = (el) => { const noDoors = !!(App.current && App.current.designDoors === false), fr = frameOn(el); return noDoors || fr ? (q) => (!noDoors || !q.door) && (!fr || q.fr || q.wire) : null; };
   /** 종이 배치. 돌려주는 값: { B(부재), G(그림 사이), views: { front, top, side, iso }, rect(전체 범위) } */
   let tapDims = [];   // 화면에 그린 고른 부재 치수 글자 자리
   let frozen = null; // 부재를 끄는 동안: 그림 자리가 따라 움직이지 않게 끌기 시작할 때의 기준을 씀 { id, min, s }
@@ -39,7 +43,7 @@
     const maxX = Math.max(views.side.x + views.side.w, views.iso.x + views.iso.w), minY = Math.min(views.top.y, views.iso.y);
     const pad = G * 0.95;
     const lift = B.min && B.min[2] > 1 ? B.min[2] : 0; // 바닥에서 떠 있는 높이 (벽에 붙이는 틀 따위): 바닥선·아래 치수가 그만큼 내려감
-    return { B, s, G, min, views, lift, rect: { minX: -pad, minY: minY - pad * 0.75, maxX: maxX + pad * 0.45, maxY: pad + lift } };
+    return { B, s, G, min, views, lift, frameMode: frameOn(el, B), rect: { minX: -pad, minY: minY - pad * 0.75, maxX: maxX + pad * 0.45, maxY: pad + lift } };
   }
   /** 부재 좌표 → 종이 좌표 (그림마다) */
   function projector(L) {
@@ -239,7 +243,7 @@
   const many = (c) => (c && c.length >= 3 ? c : null); // 한 칸짜리 연속 치수는 전체 치수와 같으므로 뺌
   function chain(L, axis) {
     const k = axis === 'x' ? 0 : axis === 'y' ? 1 : 2, m = L.min[k], size = [L.s.w, L.s.d, L.s.h][k];
-    const given = L.B.chain && L.B.chain[axis];
+    const given = (L.frameMode && L.B.frameChain && L.B.frameChain[axis]) || (L.B.chain && L.B.chain[axis]);
     if (given && given.length >= 2) return given.map((v) => Math.round((v - m) * 10) / 10).filter((v) => v >= -0.5 && v <= size + 0.5);
     const pick = (parts) => {
       const set = [];
@@ -265,6 +269,7 @@
     (L.B.labels || []).forEach((lb) => {
       const side = lb.view === 'side';
       if (view !== 'all' && view !== (side ? 'side' : 'front')) return;
+      if (L.frameMode && !lb.fr) return; // 틀만 보기: 틀에 자리가 있는 것(개구부)의 이름표만
       const off = side ? s.w + L.G - m[1] : -m[0];
       const x0 = lb.a0 + off, x1 = lb.a1 + off, y0 = -(lb.z1 - m[2]), y1 = -(lb.z0 - m[2]);
       ctx.font = `700 ${10.5 * px}px ${FONT}`;
@@ -282,6 +287,57 @@
       ctx.fillText(lb.text, 0, 0.5 * px);
       ctx.restore();
     });
+  }
+
+  /** 틀 도면의 부재 이름표 (정면도): 이름마다 하나 — 그 이름의 부재 옆 빈 자리에 놓고 짧은 지시선으로 잇는다.
+      자리는 다른 이름표와 겹치지 않고 다른 부재를 덜 가리는 곳 (화면 배율에 따라 달라짐) */
+  function drawFrameLabels(ctx, L, px) {
+    const m = L.min, bars = L.B.parts.filter((q) => q.fr && q.role === 'bar' && q.s === 'box');
+    if (!bars.length) return;
+    const yMin = Math.min(...bars.map((q) => q.y));
+    const rectOfPart = (q) => ({ x0: q.x - m[0], x1: q.x + q.w - m[0], y0: -(q.z + q.h - m[2]), y1: -(q.z - m[2]) });
+    const all = bars.filter((q) => q.y <= yMin + 1).map((q) => ({ q, r: rectOfPart(q) })); // 앞줄 틀만 (뒤줄은 같은 자리에 겹쳐 보임)
+    const groups = new Map();
+    all.forEach((e) => { const k = e.q.n.replace(/\s*\(.*$/, ''); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(e); });
+    const ties = bars.find((q) => q.axis === 'y'); // 앞뒤 틀을 잇는 연결대 (정면에서는 작은 네모)
+    if (ties && !groups.has(ties.n.replace(/\s*\(.*$/, ''))) groups.set(ties.n.replace(/\s*\(.*$/, ''), bars.filter((q) => q.axis === 'y').map((q) => ({ q, r: rectOfPart(q) })));
+    ctx.save();
+    ctx.font = `700 ${10.5 * px}px ${FONT}`; ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.setLineDash([]);
+    const W = L.s.w, H = L.s.h, th = 16 * px, pad = 5 * px, gap = 11 * px;
+    // 개구부 이름표(‘TV 1500’) 자리는 비워 둠
+    const placed = (L.B.labels || []).filter((lb) => lb.fr && lb.view !== 'side').map((lb) => { const cx = (lb.a0 + lb.a1) / 2 - m[0], cy = -(lb.z1 - m[2]) + (lb.z1 - lb.z0) * 0.6, hw = ctx.measureText(lb.text).width / 2 + 8 * px; return { x0: cx - hw, x1: cx + hw, y0: cy - 10 * px, y1: cy + 10 * px }; });
+    const hits = (a, b) => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
+    const names = [...groups.keys()].sort((a, b) => groups.get(a).length - groups.get(b).length);
+    names.forEach((name, gi) => {
+      const tw = ctx.measureText(name).width + pad * 2, want = (W * (gi + 0.5)) / names.length;
+      const list = groups.get(name).slice().sort((a, b) => Math.abs((a.r.x0 + a.r.x1) / 2 - want) - Math.abs((b.r.x0 + b.r.x1) / 2 - want)).slice(0, 10);
+      let best = null;
+      for (const e of list) {
+        const r = e.r, vert = r.y1 - r.y0 > r.x1 - r.x0, cand = [];
+        if (vert) [0.3, 0.62, 0.45, 0.8, 0.15].forEach((t) => { const ay = r.y0 + (r.y1 - r.y0) * t; cand.push({ ax: r.x1, ay, x0: r.x1 + gap, y0: ay - th / 2 }, { ax: r.x0, ay, x0: r.x0 - gap - tw, y0: ay - th / 2 }); });
+        else [0.5, 0.25, 0.75].forEach((t) => { const ax = r.x0 + (r.x1 - r.x0) * t; cand.push({ ax, ay: r.y0, x0: ax - tw / 2, y0: r.y0 - gap - th }, { ax, ay: r.y1, x0: ax - tw / 2, y0: r.y1 + gap }); });
+        for (const c of cand) {
+          const box = { x0: c.x0, x1: c.x0 + tw, y0: c.y0, y1: c.y0 + th };
+          if (box.x0 < -2 * px || box.x1 > W + 2 * px || box.y0 < -H - 2 * px || box.y1 > 2 * px) continue; // 벽 밖으로 나가지 않게
+          if (placed.some((p2) => hits(box, { x0: p2.x0 - 3 * px, x1: p2.x1 + 3 * px, y0: p2.y0 - 3 * px, y1: p2.y1 + 3 * px }))) continue;
+          const cover = all.reduce((t, o2) => t + (o2 !== e && hits(box, o2.r) ? 1 : 0), 0);
+          if (!best || cover < best.cover) best = { ...c, box, cover };
+          if (cover === 0) break;
+        }
+        if (best && best.cover === 0) break;
+      }
+      if (!best) return;
+      placed.push(best.box);
+      const b = best.box, tx = Math.max(b.x0, Math.min(b.x1, best.ax)), ty = Math.max(b.y0, Math.min(b.y1, best.ay));
+      ctx.strokeStyle = INK; ctx.lineWidth = 1 * px;
+      ctx.beginPath(); ctx.moveTo(best.ax, best.ay); ctx.lineTo(tx, ty); ctx.stroke();
+      ctx.beginPath(); ctx.arc(best.ax, best.ay, 2.4 * px, 0, Math.PI * 2); ctx.fillStyle = INK; ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.94)';
+      ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(b.x0, b.y0, tw, th, 4 * px); else ctx.rect(b.x0, b.y0, tw, th);
+      ctx.fill(); ctx.stroke();
+      ctx.fillStyle = INK; ctx.fillText(name, b.x0 + pad, b.y0 + th / 2 + 0.5 * px);
+    });
+    ctx.restore();
   }
 
   /* ── 내려받은 3D 모델: 네 방향 그림 ── */
@@ -345,6 +401,7 @@
   function drawSheet(ctx, el, o = {}) {
     const px = o.px || 1, model = el.kind === 'model';
     const L = model ? modelLayout(el) : layout(el);
+    if (o.frame != null && !model) L.frameMode = !!o.frame && !!L.B.frame; // PDF의 틀 도면 쪽: 화면 설정과 상관없이
     const V = L.views, s = L.s, base = model ? 0 : L.lift;
     const asm = o.view === 'asm';
     const view = asm ? (model ? 'iso' : 'asm') : VIEWS.includes(o.view) ? o.view : 'all', on = (k) => view === 'all' || view === k;
@@ -389,7 +446,8 @@
           ctx.stroke();
         });
       };
-      const vis = o.doors === false ? (q) => !q.door : null; // 문짝을 떼고 속을 봄
+      const fr = L.frameMode; // 틀만 보기: 마감·바탕판을 빼고 틀(fr)과 벽 윤곽만
+      const vis = o.doors === false || fr ? (q) => (o.doors !== false || !q.door) && (!fr || q.fr || q.wire) : null; // 문짝을 떼고 속을 봄
       ORTHO.filter(on).forEach((k) => {
         const shapes = orthoShapes(L, k, vis);
         paint(shapes, false);
@@ -402,6 +460,7 @@
       });
       if (on('iso')) paint(isoFaces(L, vis), true);
       if (o.dims !== false) drawLabels(ctx, L, px, view);
+      if (fr && on('front')) drawFrameLabels(ctx, L, px);
     }
     // 바닥선 (정면도·측면도). 떠 있으면 그만큼 아래에 긋고, 아래쪽 치수는 바닥선 밑으로
     ctx.strokeStyle = MUTE; ctx.lineWidth = 1.6 * px; ctx.setLineDash([]);
@@ -605,12 +664,12 @@
   let meter = null;
   /** 마감사양을 폭(화면 픽셀)에 맞춰 줄로 나눔: ‘ · ’에서 끊음 */
   function specLines(L, maxPx) {
-    const items = L.B.spec && L.B.spec.length ? L.B.spec : [];
+    const items = L.frameMode ? ['틀 도면 — 마감·바탕판을 뺀 속 틀', ...(L.B.frameNote ? [L.B.frameNote] : [])] : L.B.spec && L.B.spec.length ? L.B.spec : [];
     if (!items.length) return [];
     if (!meter && typeof document !== 'undefined') { meter = document.createElement('canvas').getContext('2d'); }
     const wide = (s) => { if (!meter) return s.length * 8; meter.font = `500 11.5px ${FONT}`; return meter.measureText(s).width; };
-    const lines = [];
-    let cur = '마감사양 — ';
+    const lines = [], head = L.frameMode ? '' : '마감사양 — ';
+    let cur = head;
     // 한 항목이 폭보다 길면 띄어쓰기에서 끊음 (미리보기·화면 끝을 넘지 않게)
     const push = (text) => {
       let t = text;
@@ -624,8 +683,8 @@
       return t;
     };
     items.forEach((it, i) => {
-      const add = (cur === '마감사양 — ' || cur === '' ? '' : ' · ') + it;
-      if (cur !== '마감사양 — ' && cur !== '' && wide(cur + add) > maxPx) { lines.push(cur); cur = it; } else cur += add;
+      const add = (cur === head || cur === '' ? '' : ' · ') + it;
+      if (cur !== head && cur !== '' && wide(cur + add) > maxPx) { lines.push(cur); cur = it; } else cur += add;
       cur = push(cur);
       if (i === items.length - 1) lines.push(cur);
     });
@@ -680,7 +739,7 @@
   function hit(el, pt, pad = 0, only = viewNow(), near = 0) {
     if (!el || el.kind === 'model' || only === 'asm') return null; // 조립도는 보기만 (부재는 다른 그림에서 고름)
     const L = layout(el), V = L.views, m = L.min;
-    const vis = App.current && App.current.designDoors === false ? (q) => !q.door : null;
+    const vis = visNow(el);
     const inside = (v) => pt.x >= v.x - pad && pt.x <= v.x + v.w + pad && pt.y >= v.y - pad && pt.y <= v.y + v.h + pad;
     // 앞에 있는 것부터: 그 안이거나 둘레가 가까우면 (앞 문짝 안을 누르면 문짝, 뒤판 위에서 선반 가까이를 누르면 선반)
     const pick = (list) => {
@@ -700,7 +759,7 @@
   function hitAll(el, pt, only = viewNow(), near = 0) {
     if (!el || el.kind === 'model' || only === 'asm') return [];
     const L = layout(el), V = L.views;
-    const vis = App.current && App.current.designDoors === false ? (q) => !q.door : null;
+    const vis = visNow(el);
     const inside = (v) => pt.x >= v.x - near && pt.x <= v.x + v.w + near && pt.y >= v.y - near && pt.y <= v.y + v.h + near;
     const view = (only === 'all' || !ORTHO.includes(only) ? ORTHO : [only]).find((k) => inside(V[k]));
     if (!view) return [];
@@ -776,6 +835,7 @@
   /** DXF·시험용: 세 그림의 테두리 선과 치수 값. { lines: [{ view, n, pts }], size } */
   function outlines(el, o = {}) {
     const L = layout(el), out = [], vis = o.doors === false ? (q) => !q.door : null;
+    L.frameMode = false; // DXF·시험은 늘 다 보이는 그림 (화면의 틀만 보기와 상관없이)
     ['front', 'top', 'side'].forEach((view) => orthoShapes(L, view, vis).forEach(({ q, poly }) => out.push({ view, n: q.n, m: q.m, pts: poly, ...(q.role === 'lite' ? { lite: true } : {}) })));
     isoFaces(L, vis).forEach(({ q, poly }) => out.push({ view: 'iso', n: q.n, m: q.m, pts: poly, ...(q.role === 'lite' ? { lite: true } : {}) }));
     // 모듈 이름표: 종이 좌표의 가운데 자리
@@ -785,7 +845,7 @@
 
   App.designDraw = {
     layout, drawSheet, scene, hit, toPaper, bounds, frame, EDGE, outlines, specOf, specLines, titleH, AXES, fmt, modelShots, isoFaces, orthoShapes, chain,
-    VIEWS, viewNow, partSpan, paperOf, sizeParam, previewRect, compactOf, pad: padOf, edgesOf, viewRect, hitAll,
+    VIEWS, viewNow, partSpan, paperOf, sizeParam, previewRect, compactOf, pad: padOf, edgesOf, viewRect, hitAll, frameOn, visNow,
     /** 화면에 그린 고른 부재 치수 글자 자리 (눌러서 고치기) */
     tapDims: () => tapDims,
     /** 끄는 동안 그림 기준을 붙박음 (el을 주면 지금 기준으로, null이면 풂) */

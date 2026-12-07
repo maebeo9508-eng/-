@@ -5,7 +5,7 @@
 ## 단위 시험 (Node만 있으면 됨)
 
 ```bash
-for t in unit_golden unit_engine unit_art unit_shape unit_asm; do node tests/$t.js | tail -1; done
+for t in unit_golden unit_engine unit_art unit_shape unit_asm unit_more; do node tests/$t.js | tail -1; done
 ```
 
 | 파일 | 보는 것 |
@@ -15,6 +15,7 @@ for t in unit_golden unit_engine unit_art unit_shape unit_asm; do node tests/$t.
 | `unit_art.js` | 아트월·게이트: 틀(샛기둥·킹스터드·헤더·크리플), 바탕판, 구역 마감과 개구부 따내기, 수량 |
 | `unit_shape.js` | 나무 책장·벌집 선반·사다리 선반·의자, 테이블 상판·다리 모양, 둥근 카운터 |
 | `unit_asm.js` | 부품 기호(부재표 줄마다 A, B, C…)·조립도 배치, 서랍·아래 선반 테이블, 판재 의자, 아트월의 꺾인 경계와 구역·개구부 표시 |
+| `unit_more.js` | 아트월의 띄운 하부장·벽난로 자리·구역 경계 세로 조명, 틀만 보기(틀 도면), 아치 책장·계단형 책장·A자 선반·ㄱ자 책상 |
 
 `lib/harness.js`가 `www/js`의 설계 모듈을 브라우저 없이 불러옵니다.
 
@@ -22,6 +23,7 @@ for t in unit_golden unit_engine unit_art unit_shape unit_asm; do node tests/$t.
 
 ```bash
 (cd www && python3 -m http.server 8765 --bind 127.0.0.1 &)
+node tests/check83.js        # 3.12: 하부장·벽난로·세로 조명, 틀 도면, 아치 책장·계단형 책장·A자 선반·ㄱ자 책상 (PC + 휴대폰)
 node tests/check82.js        # 3.11: 아트월을 화면에서 바로·조립도·서랍 테이블·판재 의자 (PC + 휴대폰)
 node tests/check81.js        # 3.10: 아트월·모양 가구·기울이기·모양·테이퍼 (PC + 휴대폰)
 node tests/check78.js        # 3.9: 휴대폰 막대 접기

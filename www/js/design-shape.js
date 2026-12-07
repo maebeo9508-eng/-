@@ -205,7 +205,119 @@
     };
   }
 
+  /* ── 아치 책장: 옆판 둘 위에 휨합판을 겹쳐 붙인 아치 천판, 아치 모양으로 따낸 뒤판. 선반은 옆선이 곧은 높이까지 (맨 위 선반이 아치 밑을 막아 반달 칸이 됨) ── */
+  function archcase(p) {
+    const W = num(p.W, 800, 400, 1200), H = num(p.H, 1800, 900, 2400), Dp = num(p.D, 300, 150, 600), n = int(p.shelves, 4, 0, 10), plinth = num(p.plinth, 60, 0, 200);
+    const S = sheet(BOARDS.includes(p.mat) ? p.mat : 'ply18'), t = S.t, BD = sheet('bend5'), B5 = sheet('ply5'), f = finish(p.fin), P = (q) => paint(q, f);
+    const a = W / 2 - t, rise = p.arch === 'low' ? Math.max(60, a * 0.5) : a;      // 아치 안쪽 반 폭(옆판 안쪽 면에 맞춤)과 높이 — 반원이면 반 폭
+    const k = Math.max(2, Math.floor(t / BD.t)), ta = k * BD.t, zs = H - rise - ta;  // 휨합판 겹 수·아치 두께, 옆판 높이(아치가 시작하는 높이)
+    const parts = [], hw = [], bd = Dp - B5.t, z0 = plinth + t;
+    if (zs - z0 < 250) return { parts, hw, info: [['치수', '확인', '높이를 키우거나 폭을 줄여 주세요 (아치 밑에 칸이 들어가야 함)']] };
+    const R = (a * a + rise * rise) / (2 * rise), zc = zs + rise - R, fm = Math.asin(Math.min(1, a / R)); // 안쪽 호: 반지름·중심 높이·반각
+    const arc = (r, N = 28) => Array.from({ length: N + 1 }, (_, i) => { const fa = -fm + (2 * fm * i) / N; return [W / 2 + r * Math.sin(fa), zc + r * Math.cos(fa)]; });
+    parts.push(P(box('옆판', S.id, 0, 0, 0, t, bd, zs, { eb: zs })), P(box('옆판', S.id, W - t, 0, 0, t, bd, zs, { eb: zs })));
+    for (let j = 0; j < k; j++) parts.push(P(D.arcPart('아치 천판 (휨합판)', BD.id, arc(R + j * BD.t), 0, bd, BD.t, { nt: `${k}겹으로 겹쳐 붙임` })));
+    parts.push(P(box('지판', S.id, t, 0, plinth, W - 2 * t, bd, t, { eb: W - 2 * t })));
+    if (plinth >= 30) parts.push(P(box('걸레받이', S.id, t, 20, 0, W - 2 * t, t, plinth)));
+    for (let j = 1; j <= n; j++) { const top = z0 + ((zs - z0) * j) / n; parts.push(P(box(j === n ? '선반 (아치 밑)' : '선반', S.id, t + (j === n ? 0 : 1), j === n ? 0 : 10, top - t, W - 2 * t - (j === n ? 0 : 2), bd - (j === n ? 0 : 10), t, { eb: W - 2 * t }))); }
+    const out = arc(R + ta, 36).reverse(); // 뒤판: 바깥 윤곽 (네모 + 아치)
+    parts.push(D.poly('뒤판 (아치)', B5.id, [[0, 0], [W, 0], [W, zs], ...out.filter(([x]) => x > 0.5 && x < W - 0.5), [0, zs]].map(([x, z]) => [r1(x), r1(z)]), bd, B5.t));
+    addHw(hw, '선반 다보', Math.max(0, n - 1) * 4);
+    addHw(hw, '목공 본드 (휨합판 겹침)', Math.max(1, Math.ceil((k * D.arcLen({ pts: arc(R) }) * bd) / 2e6)));
+    addHw(hw, '목공 피스·타카 핀', 1);
+    addHw(hw, '벽 고정 철물 (넘어짐 막이)', 1);
+    const gap = n ? (zs - z0) / n - t : zs - z0;
+    return {
+      parts, hw, cam: -0.5, chain: { x: [0, W], y: [0, Dp], z: uniq([0, zs, H]) },
+      spec: [`판재: ${f.color ? `${S.name} · ${f.name}` : S.name}`, `아치: ${BD.name} ${k}겹`],
+      info: [['아치', `안쪽 폭 ${r1(2 * a)} × 높이 ${r1(rise)} mm`, `${p.arch === 'low' ? '낮은 아치' : '반원'} · 반지름 ${r1(R)} · ${BD.name} ${k}겹 (${r1(ta)} mm)`], ['옆판 높이', `${r1(zs)} mm`, '아치가 시작하는 높이'], ['칸', n ? `${n}칸 + 반달 칸` : '통칸', n ? `칸 안쪽 높이 약 ${Math.round(gap)} mm · 깊이 ${r1(bd)} mm` : `깊이 ${r1(bd)} mm`]],
+    };
+  }
+
+  /* ── 계단형 책장: 왼쪽에서 오른쪽으로 한 단씩 높아지는 칸 (dir 'left'면 왼쪽이 높게). 세로판은 바닥부터 그 칸 높이까지, 가로판은 세로판 사이 ── */
+  function stairshelf(p) {
+    const W = num(p.W, 1600, 600, 3000), H = num(p.H, 1600, 600, 2400), Dp = num(p.D, 300, 150, 600), n = int(p.cols, 4, 2, 8);
+    const S = sheet(BOARDS.includes(p.mat) ? p.mat : 'ply18'), t = S.t, B5 = sheet('ply5'), back = p.back !== 'none', f = finish(p.fin), P = (q) => paint(q, f), left = p.dir === 'left';
+    const cw = (W - (n + 1) * t) / n, u = (H - t) / n, bd = Dp - (back ? B5.t : 0), parts = [], hw = []; // 칸 안쪽 폭, 한 단의 높이(판 두께 하나 포함)
+    if (cw < 150 || u - t < 150) return { parts, hw, info: [['치수', '확인', '칸이 너무 작습니다 — 폭·높이를 키우거나 칸 수를 줄여 주세요']] };
+    const X = (x, w) => (left ? W - x - w : x);
+    for (let c = 0; c <= n; c++) { const h = (Math.min(c, n - 1) + 1) * u + t; parts.push(P(box('세로판', S.id, X(c * (cw + t), t), 0, 0, t, bd, h, { eb: h }))); }
+    let boards = 0;
+    for (let i = 0; i < n; i++) for (let j = 0; j <= i + 1; j++) { parts.push(P(box(j === 0 ? '지판' : j === i + 1 ? '천판 (단)' : '선반', S.id, X(t + i * (cw + t), cw), 0, j * u, cw, bd, t, { eb: cw }))); boards++; }
+    if (back) for (let i = 0; i < n; i++) { const x0 = i * (cw + t), w = cw + t + (i === n - 1 ? t : 0); parts.push(box('뒤판', B5.id, X(x0, w), bd, 0, w, B5.t, (i + 1) * u + t)); }
+    addHw(hw, '목공 피스 (판 고정)', boards * 4);
+    addHw(hw, '목심·목공 본드', boards * 2);
+    addHw(hw, '벽 고정 철물 (넘어짐 막이)', 2);
+    return {
+      parts, hw, cam: -0.5, chain: { x: uniq(Array.from({ length: n + 1 }, (_, c) => X(c * (cw + t), 0)).concat([0, W])), y: [0, Dp], z: uniq(Array.from({ length: n + 1 }, (_, j) => (j ? j * u + t : 0))) },
+      spec: [`판재: ${f.color ? `${S.name} · ${f.name}` : S.name}`],
+      info: [['칸', `${(n * (n + 1)) / 2}칸`, `안쪽 ${r1(cw)} × ${r1(u - t)} × ${r1(bd)} mm (폭 × 높이 × 깊이)`], ['단', `${n}단`, `한 단 ${r1(u)} mm씩 높아짐 · ${left ? '왼쪽' : '오른쪽'}이 높음`]],
+    };
+  }
+
+  /* ── A자 선반: 양 끝에 A자 틀(앞다리·뒷다리가 위로 갈수록 가까워짐), 단마다 받침 가로대 위에 선반 — 아래 선반이 깊고 위로 갈수록 얕음 ── */
+  function ashelf(p) {
+    const W = num(p.W, 900, 400, 2000), H = num(p.H, 1500, 700, 2200), Dp = num(p.D, 500, 250, 900), n = int(p.levels, 4, 2, 7);
+    const Lg = bar(LEGS.includes(p.leg) ? p.leg : 'wood45'), sw = Lg.sw, sh = Lg.sh, S = sheet(BOARDS.includes(p.mat) ? p.mat : 'ply18'), t = S.t, f = finish(p.fin);
+    const topD = num(p.topD, 200, 2 * sh + 30, Math.max(2 * sh + 30, Dp - 80)), zt = H - t, lean = (Dp - topD) / 2, parts = [], hw = [];
+    const yc = (z) => sh / 2 + (lean * z) / zt;                       // 앞다리 가운데 선의 깊이 (뒷다리는 Dp − yc)
+    const half = (sh / 2) * Math.hypot(1, lean / zt);                 // 기운 다리를 수평으로 잘랐을 때의 반 폭
+    [0, W - sw].forEach((x) => {
+      const cx = x + sw / 2;
+      parts.push(D.fitBar(brace('다리 (A자 틀)', Lg.id, [cx, yc(0), 0], [cx, yc(zt), zt]), 0, zt), D.fitBar(brace('다리 (A자 틀)', Lg.id, [cx, Dp - yc(0), 0], [cx, Dp - yc(zt), zt]), 0, zt));
+      if (topD - 2 * sh > 20) parts.push(D.rail('가로대 (위)', Lg.id, 'y', x, yc(zt - sh / 2) + half, zt - sh, Dp - 2 * (yc(zt - sh / 2) + half)));
+    });
+    const z1 = num(p.low, 150, 60, 400), step = (zt - z1) / (n - 1), levels = [];
+    for (let j = 0; j < n - 1; j++) { // 아래 단들: 받침 가로대 + 다리 사이에 끼는 선반
+      const z = z1 + step * j, zr = z - sh / 2, y0 = yc(zr) + half, len = Dp - 2 * y0, yf = yc(z + t) + half + 1.5, dep = Dp - 2 * yf;
+      if (len < 60 || dep < 80) continue;
+      [0, W - sw].forEach((x) => parts.push(D.rail('가로대 (선반 받침)', Lg.id, 'y', x, y0, z - sh, len)));
+      parts.push(paint(box('선반', S.id, 0, yf, z, W, dep, t, { eb: 2 * W }), f));
+      levels.push([z, dep]);
+    }
+    parts.push(paint(box('윗선반', S.id, 0, lean - 15, zt, W, topD + 30, t, { eb: 2 * (W + topD + 30) }), f));
+    addHw(hw, '목공 피스 (선반 고정)', levels.length * 4 + 4);
+    addHw(hw, '볼트·너트 (A자 틀 조립)', (levels.length + 1) * 4);
+    addHw(hw, Lg.metal ? '다리 캡 (바닥)' : '다리 굽 (펠트)', 4);
+    const out = settle(parts);
+    return {
+      parts: out, hw, cam: -0.6, chain: { x: [0, W], y: [0, Dp], z: uniq([0, ...levels.map((l) => l[0]), zt, H]) },
+      spec: [`틀: ${Lg.name}`, `선반: ${f.color ? `${S.name} · ${f.name}` : S.name}`],
+      info: [['단', `${levels.length + 1}단`, `선반 깊이 ${levels.map((l) => Math.round(l[1])).concat([Math.round(topD + 30)]).join(' · ')} mm (아래부터)`], ['다리', '4개', `길이 ${r1(D.lenOf(out.find((q) => /^다리/.test(q.n))))} mm · 바닥에서 ${r1(Dp)} → 위 ${r1(topD)} mm로 모임 (끝을 각도에 맞춰 자름)`]],
+    };
+  }
+
   const FIN = { k: 'fin', label: '색', type: 'finish' };
+  D.KINDS.archcase = {
+    label: '아치 책장 (둥근 천판)', make: archcase,
+    defaults: { W: 800, H: 1800, D: 300, shelves: 4, plinth: 60, arch: 'round', mat: 'ply18', fin: 'none' },
+    presets: [['아치 책장 800', {}], ['아치 장식장 600 (화이트)', { W: 600, H: 1600, D: 280, shelves: 3, fin: 'white' }], ['낮은 아치 수납장 1000', { W: 1000, H: 1200, D: 350, shelves: 2, arch: 'low', mat: 'gls18' }]],
+    fields: [
+      { k: 'W', label: '폭', unit: 'mm' }, { k: 'H', label: '높이 (아치 꼭대기)', unit: 'mm' }, { k: 'D', label: '깊이', unit: 'mm' },
+      { k: 'arch', label: '아치 모양', type: 'select', options: [['round', '반원'], ['low', '낮은 아치']] }, { k: 'shelves', label: '선반 (맨 위는 아치 밑)', unit: '장', int: true },
+      { k: 'plinth', label: '걸레받이 높이', unit: 'mm' }, { k: 'mat', label: '판재', type: 'select', options: boardOpts() }, FIN,
+    ],
+  };
+  D.KINDS.stairshelf = {
+    label: '계단형 책장 (한 단씩 높아짐)', make: stairshelf,
+    defaults: { W: 1600, H: 1600, D: 300, cols: 4, dir: 'right', back: 'ply5', mat: 'ply18', fin: 'none' },
+    presets: [['계단형 책장 1600 (4단)', {}], ['계단형 수납장 1200 (3단 · 화이트)', { W: 1200, H: 1200, cols: 3, D: 350, fin: 'white' }], ['계단 밑 책장 2400 (6단 · 왼쪽이 높게)', { W: 2400, H: 2100, cols: 6, D: 300, dir: 'left', back: 'none' }]],
+    fields: [
+      { k: 'W', label: '폭', unit: 'mm' }, { k: 'H', label: '높이 (가장 높은 칸)', unit: 'mm' }, { k: 'D', label: '깊이', unit: 'mm' },
+      { k: 'cols', label: '칸 수 (단 수)', unit: '단', int: true }, { k: 'dir', label: '높은 쪽', type: 'select', options: [['right', '오른쪽'], ['left', '왼쪽']] },
+      { k: 'back', label: '뒤판', type: 'select', options: [['ply5', '합판 4.8T'], ['none', '없음 (뚫림)']] }, { k: 'mat', label: '판재', type: 'select', options: boardOpts() }, FIN,
+    ],
+  };
+  D.KINDS.ashelf = {
+    label: 'A자 선반 (양쪽 다리가 모임)', make: ashelf,
+    defaults: { W: 900, H: 1500, D: 500, topD: 200, levels: 4, low: 150, leg: 'wood45', mat: 'ply18', fin: 'none' },
+    presets: [['A자 선반 900 (4단)', {}], ['A자 화분대 600 (3단)', { W: 600, H: 1000, D: 450, topD: 180, levels: 3, low: 120 }], ['A자 진열대 1200 (5단 · 각파이프)', { W: 1200, H: 1800, D: 600, topD: 220, levels: 5, leg: 'sq30', mat: 'gls18' }]],
+    fields: [
+      { k: 'W', label: '폭', unit: 'mm' }, { k: 'H', label: '높이', unit: 'mm' }, { k: 'D', label: '바닥 깊이', unit: 'mm' }, { k: 'topD', label: '위 깊이 (다리가 모인 폭)', unit: 'mm' },
+      { k: 'levels', label: '단 수 (윗선반 포함)', unit: '단', int: true }, { k: 'low', label: '맨 아래 단 높이', unit: 'mm' },
+      { k: 'leg', label: '다리·가로대', type: 'select', options: legOpts() }, { k: 'mat', label: '선반 판', type: 'select', options: boardOpts() }, FIN,
+    ],
+  };
   D.KINDS.treeshelf = {
     label: '나무 모양 책장 (사선 선반)', make: treeshelf,
     defaults: { H: 1500, L: 420, S: 230, D: 220, W: 450, tiers: 5, angle: 45, alt: true, tw: 100, mat: 'ply18', fin: 'none' },
@@ -256,5 +368,5 @@
       { k: 'stretcher', label: '가로대 (발 받침)', type: 'check' },
     ],
   };
-  D.shape = { slant, settle, legs, treeshelf, hexshelf, ladder, seat, plyChair, BOARDS, LEGS };
+  D.shape = { slant, settle, legs, treeshelf, hexshelf, ladder, seat, plyChair, archcase, stairshelf, ashelf, BOARDS, LEGS };
 })();

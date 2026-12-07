@@ -27,8 +27,11 @@
     const cv = newCanvas(LAND), ctx = cv.getContext('2d'), W = LAND.W, H = LAND.H, M = 70, TB = 150;
     const area = { x: M, y: M, w: W - 2 * M, h: H - 2 * M - TB - 16 };
     // 그림 둘레에 치수선·그림 이름이 차지하는 자리(종이 픽셀)를 빼고 남는 곳에 맞는 표준 축척을 고름
-    const spec = el.kind === 'model' ? [] : (D().build(el).spec || []);
-    const F = DD().frame(el), Z = 2.25, E = { l: DD().EDGE.l * Z, r: DD().EDGE.r * Z, t: 14 * Z + (spec.length ? 44 + spec.length * 30 : 0), b: DD().EDGE.b * Z };
+    const B0 = el.kind === 'model' ? null : D().build(el);
+    const spec = !B0 ? [] : o.frame ? ['마감·바탕판을 뺀 속 틀 — 부재 이름과 개구부의 틀 안치수', ...(B0.frameNote ? [B0.frameNote] : [])] : (B0.spec || []); // 틀 도면 쪽은 틀 알림을
+    const F0 = DD().frame(el), one = o.view === 'front' && el.kind !== 'model'; // 정면도만 크게 (틀 도면)
+    const F = one ? { W: F0.L.s.w, top: -F0.L.s.h, base: F0.base } : F0;
+    const Z = 2.25, E = { l: DD().EDGE.l * Z, r: DD().EDGE.r * Z, t: 14 * Z + (spec.length ? 44 + spec.length * 30 : 0), b: DD().EDGE.b * Z };
     const fw = Math.max(1, F.W), fh = Math.max(1, -F.top + F.base);
     const need = Math.max(fw / (Math.max(1, area.w - E.l - E.r) / PX_MM), fh / (Math.max(1, area.h - E.t - E.b) / PX_MM)); // 종이 1mm에 실물 몇 mm
     const N = SCALES.find((s) => s >= need) || Math.ceil(need / 100) * 100;
@@ -37,12 +40,12 @@
     ctx.beginPath(); ctx.rect(area.x, area.y, area.w, area.h); ctx.clip();
     ctx.setTransform(k, 0, 0, k, area.x + (area.w - (E.l + fw * k + E.r)) / 2 + E.l, area.y + (area.h - (E.t + fh * k + E.b)) / 2 + E.t - F.top * k);
     const B = el.kind === 'model' ? null : D().build(el);
-    DD().drawSheet(ctx, el, { px: Z / k, hidden: o.hidden !== false, dims: o.dims !== false, doors: o.doors !== false });
+    DD().drawSheet(ctx, el, { px: Z / k, hidden: o.hidden !== false, dims: o.dims !== false, doors: o.doors !== false, frame: !!o.frame, ...(one ? { view: 'front' } : {}) });
     ctx.restore();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     // 마감사양 (왼쪽 위)
     if (spec.length) {
-      text(ctx, '마감사양', M + 10, M + 18, 24, 800, INK);
+      text(ctx, o.frame ? '틀 도면' : '마감사양', M + 10, M + 18, 24, 800, INK);
       spec.forEach((line, i) => text(ctx, `· ${line}`, M + 10, M + 54 + i * 30, 21, 500, MUTE, 'left', W * 0.6));
     }
     // 테두리와 표제란
@@ -58,7 +61,7 @@
     const m = el.kind === 'model' && el.objId ? App.library.byId(el.objId) : null;
     const size = B ? B.size : m ? { w: m.w, d: m.d, h: m.h } : { w: 0, d: 0, h: 0 };
     const cells = [
-      ['이름', el.name, (D().KINDS[el.kind] || {}).label || ''],
+      ['이름', el.name, o.frame ? '틀 도면 (속 틀만)' : (D().KINDS[el.kind] || {}).label || ''],
       ['전체 크기 (폭 × 깊이 × 높이)', `${fmt(size.w)} × ${fmt(size.d)} × ${fmt(size.h)} mm`, '치수 단위 mm · 3각법'],
       ['축척', `1 : ${N}`, 'A4 가로로 인쇄할 때'],
       ['작성', co.name || '현장도면', `${today()} · ${projectName()}`],
@@ -278,6 +281,10 @@
     els.forEach((el) => {
       const s = sheetCanvas(el, { hidden: App.current.designHidden !== false, dims: App.current.designDims !== false, doors: App.current.designDoors !== false });
       out.push({ kind: 'sheet', canvas: s.canvas, w: LAND.W, h: LAND.H, scale: s.scale, name: el.name });
+      if (el.kind !== 'model' && D().build(el).frame) { // 속 틀이 있는 설계(아트월·게이트): 틀 도면 쪽
+        const f = sheetCanvas(el, { hidden: false, dims: true, doors: true, frame: true, view: 'front' });
+        out.push({ kind: 'frame', canvas: f.canvas, w: LAND.W, h: LAND.H, scale: f.scale, name: el.name });
+      }
       const a = asmCanvas(el);
       if (a) out.push({ kind: 'asm', canvas: a, w: LAND.W, h: LAND.H, name: el.name });
       bomCanvases(el).forEach((cv) => out.push({ kind: 'bom', canvas: cv, w: PORT.W, h: PORT.H, name: el.name }));
@@ -301,7 +308,7 @@
       const blob = App.exporter.pdfFromPages(pages, PT(LAND.W), PT(LAND.H));
       const name = `${safe(els.length > 1 ? projectName() : cur.name)}_설계도면_${App.exporter.stamp()}.pdf`;
       App.ui.busy(false);
-      if (!o.noSave) App.exporter.saved(App.exporter.download(name, blob, 'application/pdf'), `‘${name}’을 저장했습니다 (${pages.length}쪽: 도면 · 조립도 A4 가로 + 부재표).`);
+      if (!o.noSave) App.exporter.saved(App.exporter.download(name, blob, 'application/pdf'), `‘${name}’을 저장했습니다 (${pages.length}쪽: 도면 · 틀 도면 · 조립도 A4 가로 + 부재표).`);
       return { name, blob, pages: pages.map((p) => ({ kind: p.kind, w: p.w, h: p.h })) };
     } finally {
       App.ui.busy(false);

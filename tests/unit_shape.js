@@ -65,7 +65,7 @@ const finite = (B) => B.parts.every((q) => [q.x, q.y, q.z, q.w, q.d, q.h, ...(q.
   const nd = D.build(mk('table', K.presets[5][1]));
   ok('rounded-corner top keeps its radius; splayed legs may reach past the top without breaking the origin', nd.parts[0].s === 'rnd' && nd.parts[0].r === 80 && nd.min[0] >= -0.05 && nd.min[1] >= -0.05);
   ok('taper legs stand straight', named(D.build(mk('table', K.presets[8][1])), /^다리$/).every((q) => q.a[0] === q.b[0] && q.a[1] === q.b[1] && q.tp === 0.55));
-  ok('old presets keep their place in the list', K.presets[0][0] === '책상 1200' && K.presets[3][0] === '소파 테이블' && K.presets[8][0].startsWith('사이드 테이블') && K.presets.length === 12);
+  ok('old presets keep their place in the list', K.presets[0][0] === '책상 1200' && K.presets[3][0] === '소파 테이블' && K.presets[8][0].startsWith('사이드 테이블') && K.presets[11][0].startsWith('콘솔') && K.presets.length === 13);
 }
 /* ── 둥근 모서리 카운터 ── */
 {

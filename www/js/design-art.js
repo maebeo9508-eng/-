@@ -62,9 +62,10 @@
   const FIN_SHORT = { paint: '도장', wains: '웨인스코팅', slat: '템바', board: '루바', hex: '육각 타일', tile: '타일', brick: '브릭 타일', panel: '패널', open: '바탕판' };
   const FIN_DEF = { paint: {}, wains: {}, slat: { a: 30, b: 20 }, board: { a: 110 }, hex: { a: 200 }, tile: { a: 600, b: 600 }, brick: { a: 200, b: 60 }, panel: { a: 600 }, open: {} };
   const EDGES = [['full', '반듯하게'], ['right', '오른쪽으로 흩어짐'], ['left', '왼쪽으로 흩어짐'], ['both', '양쪽으로 흩어짐']];
-  const OP_KINDS = [['niche', '니치 (움푹한 칸)'], ['tv', 'TV 자리 (매립)'], ['shelf', '무지주 선반'], ['pass', '통로 (뚫림)']];
-  const OP_DEF = { niche: { w: 600, h: 1200, s: 900 }, tv: { w: 1500, h: 900, s: 800 }, shelf: { w: 900, h: 0, s: 1200 }, pass: { w: 900, h: 2100, s: 0 } };
-  const OP_SHORT = { niche: '니치', tv: 'TV', shelf: '선반', pass: '통로' };
+  const OP_KINDS = [['niche', '니치 (움푹한 칸)'], ['tv', 'TV 자리 (매립)'], ['shelf', '무지주 선반'], ['pass', '통로 (뚫림)'], ['cab', '띄운 하부장 (TV장)'], ['fire', '벽난로 자리 (매립)']];
+  const OP_DEF = { niche: { w: 600, h: 1200, s: 900 }, tv: { w: 1500, h: 900, s: 800 }, shelf: { w: 900, h: 0, s: 1200 }, pass: { w: 900, h: 2100, s: 0 }, cab: { w: 1800, h: 400, s: 250 }, fire: { w: 1200, h: 450, s: 250 } };
+  const OP_SHORT = { niche: '니치', tv: 'TV', shelf: '선반', pass: '통로', cab: '하부장', fire: '벽난로' };
+  const surf = (t) => t === 'shelf' || t === 'cab'; // 벽 앞에 다는 것 (틀·바탕판을 따내지 않음)
   const FRAMES = ['wood30', 'wood3060', 'wood45', 'wood2x2', 'wood2x4', 'sq30', 'sq40'];
   const COVERS = ['ply9', 'ply12', 'mdf9', 'gyp95'];
   const SLAT_T = 20, BOARD_T = 12, TILE_T = 9, MOLD_T = 12, PANEL = 'mdf9', GROUT = 3;
@@ -94,17 +95,17 @@
       const w = num(o.w, d0.w, 150, Math.max(150, W - 2 * (fw + lt) - 20));
       const s = t === 'pass' ? 0 : num(o.s, d0.s, t === 'niche' ? 0 : 60, H - 200);
       const h = t === 'shelf' ? SH.t : num(o.h, d0.h, 150, Math.max(150, H - s - fw - 30));
-      const head = t === 'tv' || t === 'shelf' || o.head === 'flat' || !A.isArch(o.head) ? 'flat' : o.head;
-      const nsh = t === 'niche' ? int(o.n, 0, 0, 8) : t === 'shelf' ? int(o.n, 1, 1, 6) : 0;
-      const led = ['inner', 'shelf'].includes(o.led) ? o.led : 'none';
-      return { oi, t, w: r1(w), h: r1(h), s: r1(s), head, n: nsh, led, x: Number.isFinite(+o.x) && o.x !== '' && o.x != null ? +o.x : null, S: A.shape(head, w, h), dp: num(o.dp, 220, 80, 600), gap: num(o.gap, 350, 150, 900) };
+      const head = t === 'tv' || t === 'fire' || surf(t) || o.head === 'flat' || !A.isArch(o.head) ? 'flat' : o.head;
+      const nsh = t === 'niche' ? int(o.n, 0, 0, 8) : t === 'shelf' ? int(o.n, 1, 1, 6) : t === 'cab' ? int(o.n, 0, 0, 6) : 0; // 하부장: 문짝 수 (0이면 폭에 맞춤)
+      const led = ['inner', 'shelf'].includes(o.led) && t !== 'fire' ? o.led : 'none';
+      return { oi, t, w: r1(w), h: r1(h), s: r1(s), head, n: nsh, led, x: Number.isFinite(+o.x) && o.x !== '' && o.x != null ? +o.x : null, S: A.shape(head, w, h), dp: t === 'cab' ? num(o.dp, 400, 200, 700) : num(o.dp, 220, 80, 600), gap: num(o.gap, 350, 150, 900) };
     });
     const autos = raw.filter((o) => o.x == null), sumA = autos.reduce((t, o) => t + o.w, 0);
     let ax = (W - sumA) / (autos.length + 1);
     autos.forEach((o) => { o.x = Math.max(fw + lt, ax); ax += o.w + (W - sumA) / (autos.length + 1); });
     const ops = [];
     raw.forEach((o) => {
-      o.x = r1(Math.max(o.t === 'shelf' ? 0 : fw + lt, Math.min(W - o.w - (o.t === 'shelf' ? 0 : fw + lt), o.x)));
+      o.x = r1(Math.max(surf(o.t) ? 0 : fw + lt, Math.min(W - o.w - (surf(o.t) ? 0 : fw + lt), o.x)));
       // 무지주 선반 여러 단: 위로 gap 간격. 다른 개구부와 겹치면 뺌 (선반은 니치·TV와만 견줌)
       const zs = o.t === 'shelf' ? Array.from({ length: o.n }, (_, i) => o.s + i * o.gap).filter((z) => z + SH.t <= H - 60) : [o.s];
       zs.forEach((z, i) => {
@@ -114,7 +115,7 @@
         ops.push(q);
       });
     });
-    const holes = ops.filter((o) => o.t !== 'shelf');              // 틀·바탕판을 따내는 것
+    const holes = ops.filter((o) => !surf(o.t));                   // 틀·바탕판을 따내는 것 (니치·TV·벽난로·통로)
     const through = holes.filter((o) => o.t === 'pass');
     const floorHoles = holes.filter((o) => o.s === 0).sort((u, v) => u.x - v.x); // 바닥부터 시작하는 것 (통로·바닥 니치): 밑깔도리·걸레받이·아래 턱이 끊김
     /** 개구부 윗선 (절대 [x, z]) */
@@ -122,7 +123,7 @@
     const yAt = (o, x) => o.s + A.yAt(o.head, o.w, o.h, null, x - o.x);
     /** 마감을 따내는 모양 (개구부 둘레 여유 m) */
     const maskOf = (o, m = 0) => {
-      if (o.t === 'shelf') return { x0: o.x, x1: o.x + o.w, z0: o.s, z1: o.s + o.h, top: [[o.x, o.s + o.h], [o.x + o.w, o.s + o.h]] };
+      if (surf(o.t)) return { x0: o.x, x1: o.x + o.w, z0: o.s, z1: o.s + o.h, top: [[o.x, o.s + o.h], [o.x + o.w, o.s + o.h]] };
       const top = A.isArch(o.head) ? A.top(o.head, o.w + 2 * m, o.h + m, o.S.rise + m, 24).map(([u, v]) => [o.x - m + u, o.s + v]) : [[o.x - m, o.s + o.h + m], [o.x + o.w + m, o.s + o.h + m]];
       return { x0: o.x - m, x1: o.x + o.w + m, z0: o.s > 0 ? o.s - m : 0, z1: o.s + o.h + m, top };
     };
@@ -131,7 +132,7 @@
     /* ── 구역: 왼쪽부터 폭(마지막은 남는 폭). 오른쪽 경계는 비스듬하게(lean) 또는 가운데 높이에서 꺾이게(chev: < 모양) 둘 수 있음 ── */
     let zl = (Array.isArray(p.zones) ? p.zones : []).map((z, i) => [z, i]).filter(([z]) => z && typeof z === 'object').slice(0, 8).map(([z, i]) => {
       const t = FIN_DEF[z.t] ? z.t : 'paint', d0 = FIN_DEF[t];
-      return { i, t, w: num(z.w, 0, 0, W), a: num(z.a, d0.a || 0, 20, 2400), b: num(z.b, d0.b || 0, 0, 2400), dado: num(z.dado, 0, 0, H - 300), edge: EDGES.some((e) => e[0] === z.edge) ? z.edge : 'full', lean: num(z.lean, 0, -3000, 3000), chev: num(z.chev, 0, -3000, 3000), f: finish(z.c) };
+      return { i, t, w: num(z.w, 0, 0, W), a: num(z.a, d0.a || 0, 20, 2400), b: num(z.b, d0.b || 0, 0, 2400), dado: num(z.dado, 0, 0, H - 300), edge: EDGES.some((e) => e[0] === z.edge) ? z.edge : 'full', lean: num(z.lean, 0, -3000, 3000), chev: num(z.chev, 0, -3000, 3000), led: !!z.led && z.led !== '0' && z.led !== 'none', f: finish(z.c) };
     });
     if (!zl.length) zl = [{ i: 0, t: 'paint', w: 0, a: 0, b: 0, dado: 0, edge: 'full', lean: 0, chev: 0, f: finish('none') }];
     const fixedW = zl.slice(0, -1).reduce((t, z) => t + (z.w > 0 ? z.w : 0), 0), nAuto = zl.slice(0, -1).filter((z) => !(z.w > 0)).length + 1;
@@ -185,7 +186,7 @@
     const cut = (P, z, za, zb, extra = masks) => clipZone(P, z, za, zb).flatMap((Q) => subtractAll(Q, extra));
 
     /* ── 1) 틀 ── */
-    const Bx = (nm, x, y0, z, w, h, axis) => ({ s: 'box', n: nm, m: F.id, role: 'bar', axis, x: r1(x), y: r1(y0), z: r1(z), w: r1(w), d: r1(rowD), h: r1(h) });
+    const Bx = (nm, x, y0, z, w, h, axis) => ({ s: 'box', n: nm, m: F.id, role: 'bar', axis, x: r1(x), y: r1(y0), z: r1(z), w: r1(w), d: r1(rowD), h: r1(h), fr: true }); // fr: 틀 도면(틀만 보기)에 나오는 부재
     const shortS = C.sh || D.SHEET_H, longS = C.sw || D.SHEET_W;
     const inHole = (x0, x1, z0, z1) => holes.some((o) => x0 < o.x + o.w + lt && x1 > o.x - lt && z0 < o.s + o.h + lt && z1 > o.s - lt);
     let studN = 0;
@@ -236,7 +237,10 @@
       const rowsZ = [];
       if (hmax >= 200) { const k = Math.ceil((H - fw) / hmax); for (let j = 1; j < k; j++) rowsZ.push([((H - fw) / k) * j, -1, W + 1, '가로대 (몸체이음)']); }
       // 무지주 선반 높이: 브래킷을 박을 받침목 (그 선반 폭에만)
-      ops.filter((o) => o.t === 'shelf').forEach((o) => { const z = Math.max(fw, Math.min(H - 2 * fw, o.s - fw / 2)); if (!rowsZ.some((r) => Math.abs(r[0] - z) < fw * 1.2 && r[1] < 0)) rowsZ.push([z, o.x - pitch, o.x + o.w + pitch, '선반 받침목']); });
+      // (받침목은 앞줄 틀에만 — 브래킷이 앞면에서 박힘)
+      if (y0 === rows[0]) ops.filter((o) => o.t === 'shelf').forEach((o) => { const z = Math.max(fw, Math.min(H - 2 * fw, o.s - fw / 2)); if (!rowsZ.some((r) => Math.abs(r[0] - z) < fw * 1.2 && r[1] < 0)) rowsZ.push([z, o.x - pitch, o.x + o.w + pitch, '선반 받침목']); });
+      // 띄운 하부장: 위·아래 두 줄 받침목 (벽 고정 브래킷을 박을 자리)
+      if (y0 === rows[0]) ops.filter((o) => o.t === 'cab').forEach((o) => [o.s + o.h - 70, o.s + 40].forEach((zz) => { const z = Math.max(fw, Math.min(H - 2 * fw, zz)); if (!rowsZ.some((r) => Math.abs(r[0] - z) < fw * 1.2)) rowsZ.push([z, o.x - pitch, o.x + o.w + pitch, '하부장 받침목']); }));
       rowsZ.forEach(([z, xa, xb, nm]) => {
         const sx = studsAt(z);
         for (let i = 0; i + 1 < sx.length; i++) {
@@ -249,7 +253,7 @@
       const tie = yB - fd - (yF + fd), n = Math.max(1, Math.round(W / 900));
       if (tie > 15) for (let i = 0; i <= n; i++) {
         const x = Math.max(0, Math.min(W - fw, (W / n) * i - fw / 2));
-        [fw, (H - fw) / 2, H - 2 * fw].forEach((z) => { if (!inHole(x - 1, x + fw + 1, z, z + fw)) parts.push({ s: 'box', n: '연결대 (앞뒤 틀)', m: F.id, role: 'bar', axis: 'y', x: r1(x), y: r1(yF + fd), z: r1(z), w: fw, d: r1(tie), h: fw }); });
+        [fw, (H - fw) / 2, H - 2 * fw].forEach((z) => { if (!inHole(x - 1, x + fw + 1, z, z + fw)) parts.push({ s: 'box', n: '연결대 (앞뒤 틀)', m: F.id, role: 'bar', axis: 'y', x: r1(x), y: r1(yF + fd), z: r1(z), w: fw, d: r1(tie), h: fw, fr: true }); });
       }
     }
 
@@ -260,7 +264,7 @@
       const Cv = curve(o), out = D.bandOf(Cv, LN.t).slice(Cv.length).reverse(), zt = Math.min(o.s + o.h + lt, H - fw);
       if (zt - (o.s + o.S.spring) < 10) return;
       const outline = [...out.map(([x, z]) => [x, Math.min(z, zt)]), [o.x + o.w + LN.t, zt], [o.x - LN.t, zt]];
-      ribYs.forEach((y) => parts.push(poly('아치 리브', RB.id, outline, y, RB.t)));
+      ribYs.forEach((y) => parts.push({ ...poly('아치 리브', RB.id, outline, y, RB.t), fr: true }));
     });
 
     /* ── 3) 바탕판: 개구부 끝과 판 크기에서 나눔. 개구부 위 조각은 윗선 모양으로 ── */
@@ -303,7 +307,7 @@
     });
 
     /* ── 4) 니치·TV·통로 안쪽 ── */
-    let archLen = 0, liningArea = 0, tvN = 0, shelfN = 0;
+    let archLen = 0, liningArea = 0, tvN = 0, shelfN = 0, fireN = 0;
     const sp = App.ledstrip ? App.ledstrip.spec(p) : null;
     let ledN = 0;
     const ledRun = (pts) => { if (sp && pts.length >= 2) parts.push(...D.ledParts(pts, sp, `L${++ledN}`)); };
@@ -311,7 +315,7 @@
     holes.forEach((o) => {
       const n0 = parts.length;
       const blind = o.t !== 'pass', back = blind && !two ? ct : 0;       // 한 면 벽의 니치: 뒤를 막는 판
-      const y0 = yF, d = yB - yF - back, spg = o.S.spring, nm = o.t === 'pass' ? '통로' : o.t === 'tv' ? 'TV 자리' : '니치';
+      const y0 = yF, d = yB - yF - back, spg = o.S.spring, nm = o.t === 'pass' ? '통로' : o.t === 'tv' ? 'TV 자리' : o.t === 'fire' ? '벽난로 자리' : '니치';
       if (spg > 1) { parts.push(PN(box(`${nm} 옆판`, C.id, o.x - lt, y0, o.s, lt, d, spg)), PN(box(`${nm} 옆판`, C.id, o.x + o.w, y0, o.s, lt, d, spg))); liningArea += 2 * spg * d; }
       if (!A.isArch(o.head)) { parts.push(PN(box(`${nm} 위판`, C.id, o.x - lt, y0, o.s + o.h, o.w + 2 * lt, d, lt))); liningArea += o.w * d; }
       else {
@@ -341,12 +345,18 @@
         parts.push({ s: 'box', n: 'TV', m: 'fix', role: 'fix', x: r1(o.x + (o.w - tw) / 2), y: r1(ty), z: r1(o.s + (o.h - th) / 2), w: r1(tw), d: 35, h: r1(th), c: '#16191d', gl: true });
         tvN++;
       }
+      if (o.t === 'fire') { // 전기 벽난로: 뒤판 앞의 검은 유리와 불빛 (사 오는 기기)
+        const tw = Math.max(100, o.w - 30), th = Math.max(80, o.h - 30), ty = Math.max(y0 + 5, y0 + d - 60), fx = o.x + (o.w - tw) / 2, fz = o.s + (o.h - th) / 2;
+        parts.push({ s: 'box', n: '전기 벽난로', m: 'fix', role: 'fix', x: r1(fx), y: r1(ty), z: r1(fz), w: r1(tw), d: 50, h: r1(th), c: '#1b1512', gl: true });
+        parts.push({ s: 'box', n: '벽난로 불빛', m: 'fix', role: 'fix', hd: true, x: r1(fx + tw * 0.08), y: r1(ty - 2), z: r1(fz + th * 0.14), w: r1(tw * 0.84), d: 2, h: r1(th * 0.3), c: '#ff9a3c' });
+        fireN++;
+      }
       if (o.led === 'inner' && sp) { // 안쪽 둘레: 앞에서 25 뒤 (보이지 않게)
         const dy = y0 + 25, Cv = curve(o, 28), inn = D.bandOf(Cv, -4).slice(Cv.length).reverse().map(([x, z]) => [x, dy, z]), z0 = o.s + (o.s > 0 ? 4 : 30);
         ledRun([[o.x + 4, dy, z0], ...inn, [o.x + o.w - 4, dy, z0]]);
       }
-      labels.push({ view: 'front', a0: o.x, a1: o.x + o.w, z0: o.s, z1: o.s + o.h, text: `${OP_SHORT[o.t]} ${Math.round(o.w)}` });
-      for (let k = n0; k < parts.length; k++) parts[k].oi = o.oi;       // 이 개구부의 부재 (화면에서 눌러 고를 때)
+      labels.push({ view: 'front', a0: o.x, a1: o.x + o.w, z0: o.s, z1: o.s + o.h, text: `${OP_SHORT[o.t]} ${Math.round(o.w)}`, fr: true }); // fr: 틀 도면에도 나오는 이름표
+      for (let k = n0; k < parts.length; k++) { parts[k].oi = o.oi; if (parts[k].role === 'panel') parts[k].fr = true; } // 이 개구부의 부재 (화면에서 눌러 고를 때) · 안쪽 상자는 틀 도면에도
     });
     /* 무지주 선반: 벽 앞으로 dp만큼 */
     ops.filter((o) => o.t === 'shelf').forEach((o) => {
@@ -354,6 +364,24 @@
       shelfN++;
       addHw(hw, '무지주 선반 브래킷 (숨은 받침)', Math.max(2, Math.ceil(o.w / 450)));
       if (o.led === 'shelf') ledRun([[o.x + 15, -o.dp + 20, o.s - 5], [o.x + o.w - 15, -o.dp + 20, o.s - 5]]);
+    });
+
+    /* 띄운 하부장: 벽 앞에 다는 장 — 몸통(천판·지판·옆판·칸막이·뒤판) + 여닫이 문짝(누르면 열리는 래치). 문짝은 둘씩 짝지어 열리고 짝 사이에 칸막이 */
+    const CB = sheet('ply18'), B5 = sheet('ply5'), fCab = finish(p.cabFin);
+    ops.filter((o) => o.t === 'cab').forEach((o) => {
+      const n0 = parts.length, t = CB.t, g = 3, bd = o.dp - t - 2, y0 = -bd, hi = o.h - 2 * t, PC = (q) => paint(q, fCab); // 몸통 깊이: 문짝 두께와 틈 2를 뺌
+      const nd = o.n > 0 ? o.n : Math.max(1, Math.min(6, Math.round(o.w / 500))), dw = (o.w - g * (nd + 1)) / nd, dh = o.h - 2 * g;
+      parts.push(PC(box('하부장 천판', CB.id, o.x, y0, o.s + o.h - t, o.w, bd - B5.t, t, { eb: o.w })), PC(box('하부장 지판', CB.id, o.x, y0, o.s, o.w, bd - B5.t, t, { eb: o.w })));
+      parts.push(PC(box('하부장 옆판', CB.id, o.x, y0, o.s + t, t, bd - B5.t, hi, { eb: hi })), PC(box('하부장 옆판', CB.id, o.x + o.w - t, y0, o.s + t, t, bd - B5.t, hi, { eb: hi })));
+      for (let j = 1; j + 1 < nd; j += 2) parts.push(PC(box('하부장 칸막이', CB.id, o.x + g + (dw + g) * (j + 1) - g / 2 - t / 2, y0 + 20, o.s + t, t, bd - B5.t - 20, hi, { eb: hi })));
+      parts.push(box('하부장 뒤판', B5.id, o.x, -B5.t, o.s, o.w, B5.t, o.h));
+      for (let k = 0; k < nd; k++) parts.push(D.doorPart(CB, fCab, o.x + g + (dw + g) * k, -o.dp, o.s + g, dw, dh, nd === 1 ? 'l' : k % 2 ? 'r' : 'l', { n: '하부장 문짝' }));
+      addHw(hw, '경첩 (싱크 경첩)', D.hingesFor(dh) * nd);
+      addHw(hw, '푸시 래치 (누르면 열림)', nd);
+      addHw(hw, '하부장 벽 고정 (ㄱ자 브래킷·긴 피스)', Math.max(4, Math.ceil(o.w / 400) * 2));
+      if (o.led === 'shelf') ledRun([[o.x + 20, -30, o.s - 6], [o.x + o.w - 20, -30, o.s - 6]]);
+      labels.push({ view: 'front', a0: o.x, a1: o.x + o.w, z0: o.s, z1: o.s + o.h, text: `하부장 ${Math.round(o.w)}` });
+      for (let k = n0; k < parts.length; k++) parts[k].oi = o.oi;
     });
 
     /* ── 5) 구역별 마감 ── */
@@ -384,7 +412,7 @@
       addFin('웨인스코팅 몰딩 30×12', MM(len * 1.1), 'm', '프레임 둘레 · 여유 10% 더함');
     };
     /** 겉: 구역의 높이 띠 [za, zb]를 그 색으로 — 바탕판 자리(y 0~ct)에 그려짐 (부재표에는 바탕판이 따로 들어감). 넓이를 돌려줌 */
-    const holeMasks = masks.filter((m, i) => ops[i].t !== 'shelf');
+    const holeMasks = masks.filter((m, i) => !surf(ops[i].t));
     const skin = (z, za, zb, color) => {
       let a = 0;
       cut(rect(-5000, za, W + 5000, zb), z, za, zb, holeMasks).forEach((Q) => { a += areaOf(Q); put(Q, '벽면', 'fix', ct, color, { y: 0, hd: true, soft: true, min: 200 }); });
@@ -494,6 +522,19 @@
       if (lw === 'around') [[30, 0], [W - 30, W - 90]].forEach(([lx, tx], i) => { ledRun([[lx, -20, 150], [lx, -20, H - 150]]); lip(`간접조명 턱 (${i ? '오른쪽' : '왼쪽'})`, tx, 120, 90, H - 240); addHw(hw, '간접조명 턱 받침', Math.ceil(H / 600)); });
     }
 
+    /* ── 7-1) 구역 경계의 세로 조명: 경계선(곧거나 꺾인)을 따라 걸레받이 위 ~ 천장 몰딩 아래. 개구부·하부장을 지나는 높이는 끊음 ── */
+    let vLed = 0;
+    if (sp) zl.slice(0, -1).forEach((z) => {
+      if (!z.led) return;
+      const xAt = (zz) => z.x1 + (zz <= H / 2 ? z.ro[0] + ((z.ro[1] - z.ro[0]) * zz) / (H / 2) : z.ro[1] + ((z.ro[2] - z.ro[1]) * (zz - H / 2)) / (H / 2));
+      let spans = [[base + 20, H - crown - 20]];
+      ops.filter((o) => o.t !== 'shelf').forEach((o) => { const x = xAt(o.s + o.h / 2); if (x > o.x - 30 && x < o.x + o.w + 30) spans = spans.flatMap(([a, b]) => [[a, Math.min(b, o.s - 30)], [Math.max(a, o.s + o.h + 30), b]]).filter(([a, b]) => b - a > 150); });
+      const bent = Math.abs(z.ro[1] - (z.ro[0] + z.ro[2]) / 2) > 0.5;
+      spans.forEach(([a, b]) => ledRun([a, ...(bent && a < H / 2 - 1 && b > H / 2 + 1 ? [H / 2] : []), b].map((zz) => [xAt(zz), -6, zz])));
+      if (spans.length) vLed++;
+    });
+    if (vLed) addHw(hw, '라인조명 매립 채널 (세로)', vLed);
+
     /* ── 수량·철물·제원 ── */
     paintM2.forEach((a, name) => addFin(`퍼티·도장 (${name})`, M2(a), '㎡', '개구부 뺌', '도장'));
     if (liningArea > 0 && fNiche.color) addFin(`니치 안쪽 마감 (${fNiche.name})`, M2(liningArea), '㎡', '옆·위·바닥·뒤', '도장');
@@ -501,14 +542,17 @@
     addHw(hw, '앵커·피스 (바닥·천장·벽 고정)', (Math.ceil(W / 600) + 1) * 2 * rows.length);
     if (archLen > 0) addHw(hw, '목공 본드 (휨합판·리브)', Math.max(1, Math.ceil(archLen / 4000)));
     if (tvN) addHw(hw, 'TV 벽걸이 브래킷', tvN);
+    if (fireN) { addHw(hw, '전기 벽난로 (매립형)', fireN); addHw(hw, '콘센트 (벽난로 자리 안)', fireN); }
     if (capped) notes.push('마감 조각이 너무 많아 그림에는 일부만 그렸습니다 (타일·살 크기를 키워 보세요)');
     const nicheD = yB - yF - (two ? 0 : ct);
     if (holes.some((o) => o.t !== 'pass') && nicheD < 100) notes.push(`니치·TV 자리 깊이가 ${Math.round(nicheD)}mm입니다 — 깊게 하려면 벽 두께를 키우세요`);
+    else if (fireN && nicheD < 150) notes.push(`벽난로 자리 깊이가 ${Math.round(nicheD)}mm입니다 — 매립형 전기 벽난로는 보통 150~200mm가 필요합니다 (제품 사양 확인)`);
     const zs = uniq([0, ...(base >= 30 ? [base] : []), H, ...holes.flatMap((o) => [o.s, o.s + o.h]), ...zl.filter((z) => z.dado > Z0 + 200 && z.t !== 'wains').map((z) => z.dado)].filter((v) => v >= 0 && v <= H));
     const kinds = Object.entries(ops.reduce((t, o) => ({ ...t, [o.t]: (t[o.t] || 0) + 1 }), {})).map(([k, v]) => `${OP_SHORT[k]} ${v}`).join(' · ');
     const spec = [`틀: ${F.name}${rows.length === 2 ? ' 앞뒤 두 줄' : ''} @${Math.round(pitch)} + ${C.name}${two ? ' 양면' : ''}`, `구역: ${zl.map((z) => `${FIN_SHORT[z.t]}${z.dado > Z0 + 200 && z.t !== 'wains' ? '+하단 웨인스코팅' : ''} ${ko(z.x1 - z.x0)}`).join(' · ')}`];
     if (fWall.color) spec.push(`벽 색: ${fWall.name}`);
     if (holes.some((o) => o.t !== 'pass')) spec.push(`니치 안쪽: ${fNiche.color ? fNiche.name : '벽 색'}`);
+    if (ops.some((o) => o.t === 'cab')) spec.push(`하부장: ${CB.name}${fCab.color ? ` · ${fCab.name}` : ''}`);
     const info = [
       ['벽 크기', `${ko(W)} × ${r1(Tt)} × ${ko(H)} mm`, `길이 × 두께(틀 + 바탕판) × 높이 · 마감재는 그 앞에 덧붙음${Tt < T - 0.5 ? ` · 틀 한 줄이라 넣은 두께 ${Math.round(T)}보다 얇음 (두 줄 틀은 ${Math.ceil(ct + 2 * fd + 10 + (two ? ct : 0))}부터)` : ''}`],
       ['틀', `샛기둥 ${studN}개`, `${F.name} · 간격 ${Math.round(pitch)} · 가로대 ${hmax >= 200 ? `${Math.round(hmax)}마다` : '없음'}${rows.length === 2 ? ' · 앞뒤 두 줄' : ''}`],
@@ -518,7 +562,10 @@
       ...notes.map((t) => ['알림', '확인', t]),
     ];
     return {
-      parts, hw, fin, labels, spec, info, cam: -0.5, depthSort: 'y',
+      parts, hw, fin, labels, spec, info, cam: -0.5, depthSort: 'y', frame: true,
+      // 틀 도면(틀만 보기)의 치수: 개구부의 틀 안치수(안쪽 판을 대기 전) 자리
+      frameChain: { x: uniq([0, W, ...holes.flatMap((o) => [o.x - lt, o.x + o.w + lt])]), y: [0, Tt], z: uniq([0, H, ...holes.flatMap((o) => [o.s > 0 ? o.s - lt : 0, o.s + o.h + lt])].filter((v) => v >= 0 && v <= H)) },
+      frameNote: `샛기둥 @${Math.round(pitch)}${hmax >= 200 ? ` · 가로대 ${Math.round(hmax)}마다` : ''} · 개구부 치수는 틀 안치수 (안쪽 판 ${ct}T를 대기 전)`,
       // 화면에서 눌러 고르고 끌 때 쓰는 자리: 구역(원래 차례 i, 좌우 끝과 경계가 밀린 거리)·개구부(원래 차례 i)
       art: { W, H, zones: zl.map((z) => ({ i: z.i, t: z.t, x0: z.x0, x1: z.x1, lo: z.lo, ro: z.ro, w: z.w })), ops: ops.map((o) => ({ i: o.oi, t: o.t, x: o.x, w: o.w, s: o.s, h: o.h, tier: o.i })) },
       chain: { x: (() => { const full = uniq([0, W, ...zl.slice(0, -1).map((z) => z.x1), ...holes.flatMap((o) => [o.x, o.x + o.w])]); return full.length <= 12 ? full : uniq([0, W, ...zl.slice(0, -1).map((z) => z.x1)]); })(), y: [0, Tt], z: zs.length <= 10 ? zs : uniq([0, H]) },
@@ -532,7 +579,7 @@
     const F = bar(FRAMES.includes(p.frame) ? p.frame : 'wood30'), fw = F.sw, C = sheet(COVERS.includes(p.cover) ? p.cover : 'ply9'), ct = C.t;
     const f = finish(p.fin), fTrim = finish(p.trim), trimC = fTrim.color || '#2b2e31', P = (q) => paint(q, f);
     const parts = [], hw = [], fin = [];
-    const B = (n, axis, x, y, z, len) => { const d = axis === 'x' ? [len, fw, fw] : axis === 'y' ? [fw, len, fw] : [fw, fw, len]; parts.push({ s: 'box', n, m: F.id, role: 'bar', axis, x: r1(x), y: r1(y), z: r1(z), w: r1(d[0]), d: r1(d[1]), h: r1(d[2]) }); };
+    const B = (n, axis, x, y, z, len) => { const d = axis === 'x' ? [len, fw, fw] : axis === 'y' ? [fw, len, fw] : [fw, fw, len]; parts.push({ s: 'box', n, m: F.id, role: 'bar', axis, x: r1(x), y: r1(y), z: r1(z), w: r1(d[0]), d: r1(d[1]), h: r1(d[2]), fr: true }); };
     /** 속 틀(네 모서리 긴 각재 + 600쯤마다 띠)과 겉판 4면: 상자 [x0, x1] × [0, Dp] × [z0, z1], 긴 쪽 축 ax ('z' 기둥 | 'x' 보) */
     const boxed = (x0, x1, z0, z1, ax, nm, open) => {
       const ix0 = x0 + ct, ix1 = x1 - ct, iy0 = ct, iy1 = Dp - ct, iz0 = ax === 'x' ? z0 + ct : z0, iz1 = ax === 'x' ? z1 - ct : z1;
@@ -603,7 +650,7 @@
     const spec = [`틀: ${F.name} + ${C.name}`, `겉: ${f.color ? f.name : '자재 색 그대로'}`];
     if (p.mold !== 'none') spec.push(`몰딩: ${fTrim.color ? fTrim.name : '블랙'} 20×12`);
     return {
-      parts, hw, fin, spec, cam: -0.55, depthSort: 'y',
+      parts, hw, fin, spec, cam: -0.55, depthSort: 'y', frame: true, frameNote: `속 틀 ${F.name} · 겉판 ${C.name}을 둘러 붙이기 전`,
       labels: cnt !== 'none' ? [{ view: 'front', a0: cw, a1: W - cw, z0: 0, z1: ch, text: `카운터 ${Math.round(span)}` }] : [],
       chain: { x: uniq([0, cw, W - cw, W]), y: [0, Dp], z: uniq([0, ...(ch ? [ch] : []), zb, H]) },
       info: [
@@ -630,6 +677,7 @@
     { k: 'dado', label: '하단 웨인스코팅', opt: true, when: (it) => it.t !== 'wains' },
     { k: 'lean', label: '경계 기울기', opt: true, min: -3000 },
     { k: 'chev', label: '경계 꺾임 (<)', opt: true, min: -3000 },
+    { k: 'led', label: '경계 조명', options: [['', '없음'], ['1', '세로 LED (오른쪽 경계)']] },
   ];
   const opItem = [
     { k: 't', options: OP_KINDS },
@@ -639,13 +687,14 @@
     { k: 's', label: '바닥에서', when: (it) => it.t !== 'pass' },
     { k: 'head', label: '윗모양', options: A.HEADS.map((h) => [h[0], h[1]]), when: (it) => it.t === 'niche' || it.t === 'pass' },
     { k: 'n', label: '선반', when: (it) => it.t === 'niche' || it.t === 'shelf' },
-    { k: 'dp', label: '깊이', when: (it) => it.t === 'shelf' },
-    { k: 'led', label: 'LED', options: [['none', '없음'], ['inner', '안쪽 둘레'], ['shelf', '선반 아래']], when: (it) => it.t !== 'tv' },
+    { k: 'n', label: '문짝 (0 자동)', when: (it) => it.t === 'cab' },
+    { k: 'dp', label: '깊이', when: (it) => it.t === 'shelf' || it.t === 'cab' },
+    { k: 'led', label: 'LED', options: [['none', '없음'], ['inner', '안쪽 둘레'], ['shelf', '선반·장 아래']], when: (it) => it.t !== 'tv' && it.t !== 'fire' },
   ];
   const FRAME_OPTS = FRAMES.map((id) => [id, bar(id).name]);
   D.KINDS.artwall = {
     label: '아트월 (장식 벽: 템바·웨인스코팅·타일·니치)', make: artwall, depthKey: 'T',
-    defaults: { W: 3600, H: 2400, T: 120, frame: 'wood30', pitch: 450, hmax: 1200, cover: 'ply9', sides: 'front', base: 80, crown: 0, fin: 'white', trim: 'white', dadoFin: 'none', nicheFin: 'oak', shelfMat: 'gls24', ledWall: 'none', zones: [Z('paint', 0)], ops: [] },
+    defaults: { W: 3600, H: 2400, T: 120, frame: 'wood30', pitch: 450, hmax: 1200, cover: 'ply9', sides: 'front', base: 80, crown: 0, fin: 'white', trim: 'white', dadoFin: 'none', nicheFin: 'oak', shelfMat: 'gls24', ledWall: 'none', cabFin: 'none', zones: [Z('paint', 0)], ops: [] },
     presets: [
       ['템바보드 아트월 3600 (TV 매립 + 간접조명)', { T: 150, zones: [Z('slat', 900, { c: 'oak' }), Z('paint', 1800, { c: 'lgray' }), Z('slat', 0, { c: 'oak' })], ops: [{ t: 'tv', w: 1500, h: 900, s: 800 }], ledWall: 'top', ledType: 'cob24', ledK: '3000' }],
       ['웨인스코팅 벽 3600 (하단 900 + 브릭 타일)', { T: 39, zones: [Z('brick', 0, { c: 'white', dado: 900 })], dadoFin: 'dgray', trim: 'white', base: 100 }],
@@ -656,19 +705,22 @@
       ['전체 웨인스코팅 벽 3000 (몰딩 프레임)', { W: 3000, T: 39, zones: [Z('wains', 0, { c: 'ivory' })], trim: 'ivory', fin: 'ivory', crown: 60 }],
       ['아치 통로 + 수납 니치 벽 3600', { T: 300, zones: [Z('paint', 0)], ops: [{ t: 'niche', w: 800, h: 2200, s: 0, head: 'round', n: 4, x: 500 }, { t: 'pass', w: 1000, h: 2200, s: 0, head: 'round', x: 2000 }], fin: 'beige', nicheFin: 'oak', base: 0 }],
       ['세로 루버 + 꺾인 흰 패널 벽 3600 (<)', { T: 39, zones: [Z('slat', 2300, { c: 'oak', a: 30, b: 20, chev: -1000 }), Z('paint', 0, { c: 'white' })], base: 0 }],
+      ['템바 아트월 3600 + 띄운 하부장 (TV 매립)', { T: 150, zones: [Z('slat', 0, { c: 'walnut' })], ops: [{ t: 'tv', w: 1500, h: 900, s: 950, x: 1050 }, { t: 'cab', w: 2400, h: 350, s: 250, x: 600, dp: 400, led: 'shelf' }], cabFin: 'white', ledWall: 'top', ledType: 'cob24', ledK: '3000', base: 0 }],
+      ['벽난로 아트월 3600 (타일 + 세로 조명)', { T: 250, zones: [Z('paint', 900, { c: 'white', led: '1' }), Z('tile', 1800, { c: 'dgray', a: 600, b: 1200, led: '1' }), Z('paint', 0, { c: 'white' })], ops: [{ t: 'tv', w: 1300, h: 760, s: 1150, x: 1150 }, { t: 'fire', w: 1200, h: 450, s: 300, x: 1200 }], ledType: 'cob24', ledK: '3000' }],
     ],
     fields: [
       { k: 'zones', label: '구역 (마감)', hint: '왼쪽부터 · 마지막은 남는 폭', addLabel: '구역', type: 'list', add: Z('paint', 900), defs: FIN_DEF, item: zoneItem, sum: false,
         note: '폭을 0으로 두면 남는 폭을 나눠 가집니다. ‘하단 웨인스코팅’에 높이(예: 900)를 넣으면 그 아래는 몰딩 프레임, 위는 고른 마감이 됩니다. ‘경계 기울기’는 오른쪽 경계의 윗부분이 밀리는 거리(+ 오른쪽, − 왼쪽) — 사선으로 나뉘는 벽. ‘경계 꺾임’은 가운데 높이에서 경계가 밀리는 거리(− 이면 < 모양, + 이면 > 모양) — 뾰족하게 파고드는 패널.' },
-      { k: 'ops', label: '개구부·선반', hint: '니치·TV·선반·통로', addLabel: '개구부·선반', type: 'list', add: { t: 'niche', w: 600, h: 1200, s: 900, head: 'flat', n: 2 }, defw: { niche: 600, tv: 1500, shelf: 900, pass: 900 }, defs: OP_DEF, item: opItem, sum: false,
-        note: '‘왼쪽에서’를 비우면 벽에 고르게 놓습니다. 니치·TV 자리의 깊이는 벽 두께에서 바탕판을 뺀 만큼입니다. TV 크기 어림: 55인치 1,230 × 710 · 65인치 1,450 × 830 · 75인치 1,680 × 960 · 85인치 1,900 × 1,080.' },
+      { k: 'ops', label: '개구부·선반', hint: '니치·TV·선반·통로·하부장·벽난로', addLabel: '개구부·선반', type: 'list', add: { t: 'niche', w: 600, h: 1200, s: 900, head: 'flat', n: 2 }, defw: { niche: 600, tv: 1500, shelf: 900, pass: 900, cab: 1800, fire: 1200 }, defs: OP_DEF, item: opItem, sum: false,
+        note: '‘왼쪽에서’를 비우면 벽에 고르게 놓습니다. 니치·TV·벽난로 자리의 깊이는 벽 두께에서 바탕판을 뺀 만큼입니다. 띄운 하부장은 벽 앞에 다는 장(문짝은 누르면 열림)이고 그 뒤에 받침목이 들어갑니다. TV 크기 어림: 55인치 1,230 × 710 · 65인치 1,450 × 830 · 75인치 1,680 × 960 · 85인치 1,900 × 1,080.' },
       { k: 'W', label: '벽 길이', unit: 'mm' }, { k: 'H', label: '벽 높이', unit: 'mm' }, { k: 'T', label: '벽 두께 (틀 + 바탕판)', unit: 'mm' },
       { k: 'frame', label: '틀', type: 'select', options: FRAME_OPTS }, { k: 'pitch', label: '샛기둥 간격', unit: 'mm' }, { k: 'hmax', label: '가로대 간격 (0 없음)', unit: 'mm' },
       { k: 'cover', label: '바탕판', type: 'select', options: COVERS.map((id) => [id, sheet(id).name]) }, { k: 'sides', label: '판 붙이는 면', type: 'select', options: [['front', '앞면만 (벽에 붙임)'], ['both', '양면 (가벽)']] },
       { k: 'base', label: '걸레받이 높이', unit: 'mm' }, { k: 'crown', label: '천장 몰딩 높이', unit: 'mm' },
       { k: 'fin', label: '벽 색 (기본)', type: 'finish' }, { k: 'trim', label: '몰딩·걸레받이 색', type: 'finish' },
       { k: 'dadoFin', label: '하단 웨인스코팅 색', type: 'finish', when: (q) => (q.zones || []).some((z) => z && z.dado > 0) },
-      { k: 'nicheFin', label: '니치 안쪽 색', type: 'finish', when: (q) => (q.ops || []).some((o) => o && o.t !== 'shelf') },
+      { k: 'nicheFin', label: '니치 안쪽 색', type: 'finish', when: (q) => (q.ops || []).some((o) => o && !surf(o.t)) },
+      { k: 'cabFin', label: '하부장 색', type: 'finish', when: (q) => (q.ops || []).some((o) => o && o.t === 'cab') },
       { k: 'shelfMat', label: '선반 판', type: 'select', options: ['gls24', 'gls18', 'gls30', 'ply18', 'mdf18', 'lpm18'].map((id) => [id, sheet(id).name]), when: (q) => (q.ops || []).some((o) => o && (o.t === 'shelf' || (o.t === 'niche' && o.n > 0))) },
       { k: 'ledWall', label: 'LED 간접조명 (벽)', type: 'select', options: [['none', '없음'], ['top', '벽 위 (턱 뒤에 숨김)'], ['bottom', '벽 아래 (바닥에서 떠 보이게)'], ['both', '위·아래'], ['around', '둘레 (위·아래·양옆)']] },
     ],

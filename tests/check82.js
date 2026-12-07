@@ -36,7 +36,7 @@ const ok = (name, cond, extra = '') => { results.push(`${cond ? 'PASS' : 'FAIL'}
   await p.evaluate(async () => { await App.projects.create('3.11 시험', 'design-blank'); }); await p.waitForTimeout(400);
   await addDesign(p, 'artwall', 0, '템바 벽'); await p.waitForTimeout(500);
   let b0 = await bar(p);
-  ok('nothing picked: the bar offers zone, niche, TV, shelf and passage', b0.state === 'add' && b0.btn.filter((b) => b.dq === 'x-add').map((b) => b.t).join() === 'zone,niche,tv,shelf,pass', JSON.stringify(b0));
+  ok('nothing picked: the bar offers zone, niche, TV, shelf, cabinet, fireplace and passage', b0.state === 'add' && b0.btn.filter((b) => b.dq === 'x-add').map((b) => b.t).join() === 'zone,niche,tv,shelf,cab,fire,pass', JSON.stringify(b0));
   let a = await xy(p, 450, 1200); await p.mouse.click(a.x, a.y); await p.waitForTimeout(300);
   b0 = await bar(p);
   ok('clicking a zone picks it and shows its finish chips', JSON.stringify(await picked(p)).includes('"kind":"zone","i":0') && b0.state === 'xzone' && b0.btn.filter((b) => b.dq === 'x-fin').length === 9 && b0.btn.filter((b) => b.dq === 'x-fin' && b.on).map((b) => b.t).join() === 'slat' && /구역 1 · 템바/.test(b0.text), JSON.stringify(b0).slice(0, 300));
@@ -172,7 +172,7 @@ const ok = (name, cond, extra = '') => { results.push(`${cond ? 'PASS' : 'FAIL'}
   await shot(p, 'plychair-side');
   await p.evaluate(() => App.designUI.setView('all')); await p.waitForTimeout(500);
   await shot(p, 'plychair-all');
-  for (const [tpl, n] of [['design-artwall', 6], ['design-shape', 8]]) {
+  for (const [tpl, n] of [['design-artwall', 8], ['design-shape', 12]]) {
     const made = await p.evaluate(async (id) => { await App.projects.create('예시', id); return App.design.all().map((e) => `${e.kind}:${App.design.build(e).parts.length}`); }, tpl); await p.waitForTimeout(400);
     ok(`template ${tpl} opens with ${n} designs, all with parts`, made.length === n && made.every((x) => +x.split(':')[1] > 3), made.join());
   }
@@ -209,7 +209,7 @@ const ok = (name, cond, extra = '') => { results.push(`${cond ? 'PASS' : 'FAIL'}
   ok('phone: tapping it again lets go and folds the bar', (await picked(m)) === null && (await bar(m)).btn.length === 1);
   await m.tap('#dsQuick [data-dq="add-open"]'); await m.waitForTimeout(300);
   b0 = await bar(m);
-  ok('phone: ＋ 넣기 opens five choices and a close button in one row', b0.btn.filter((b) => b.dq === 'x-add').length === 5 && b0.btn.some((b) => b.dq === 'add-close') && b0.right <= 360 && b0.btn.every((b) => b.h >= 40 && !b.clip), JSON.stringify(b0));
+  ok('phone: ＋ 넣기 opens the choices in one row that scrolls sideways, with a close button', b0.btn.filter((b) => b.dq === 'x-add').length === 7 && b0.btn.some((b) => b.dq === 'add-close') && b0.right <= 360 && b0.btn.every((b) => b.h >= 40 && !b.clip) && (await m.evaluate(() => { const sc = document.querySelector('#dsQuick .ds-q-scroll'), x = document.querySelector('#dsQuick [data-dq="add-close"]').getBoundingClientRect(); return sc.scrollWidth > sc.clientWidth + 20 && x.right <= innerWidth && x.width >= 30; })), JSON.stringify(b0));
   await m.tap('#dsQuick [data-dq="x-add"][data-k="niche"]'); await m.waitForTimeout(400);
   b0 = await bar(m);
   ok('phone: a niche is added and picked; − and ＋ change its shelves', (await P(m)).ops.length === 2 && (await picked(m)).i === 1 && b0.btn.filter((b) => b.dq === 'x-shelf').length === 2 && b0.right <= 360 && b0.btn.every((b) => b.h >= 40 && !b.clip), JSON.stringify(b0));

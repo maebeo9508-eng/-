@@ -12,14 +12,18 @@
   const AW = D.artwall, A = App.arch;
   const DD = () => App.designDraw, UI = () => App.designUI, X = () => App.designUI.x;
   const FIN_SHORT = { paint: '도장', wains: '웨인스코팅', slat: '템바', board: '루바', hex: '육각 타일', tile: '타일', brick: '브릭', panel: '패널', open: '바탕판' };
-  const OP_SHORT = { niche: '니치', tv: 'TV', shelf: '선반', pass: '통로' };
+  const OP_SHORT = { niche: '니치', tv: 'TV', shelf: '선반', pass: '통로', cab: '하부장', fire: '벽난로' };
+  /** 개수로 세는 것: 니치의 선반(0~8) · 무지주 선반의 단(1~6) · 하부장의 문짝(1~6, 적어 둔 게 없으면 폭에 맞춤) */
+  const COUNT = { niche: [0, 8], shelf: [1, 6], cab: [1, 6] };
+  const countOf = (t, r, w) => (t === 'cab' ? (r.n > 0 ? Math.round(r.n) : Math.max(1, Math.min(6, Math.round((w || r.w || 1800) / 500)))) : t === 'shelf' ? Math.max(1, Math.round(Number(r.n) || 1)) : Math.round(Number(r.n) || 0));
+  const countText = (t, n) => (t === 'cab' ? `문 ${n}` : t === 'shelf' ? `${n}단` : `선반 ${n}`);
   const clone = (o) => JSON.parse(JSON.stringify(o));
   const r10 = (v) => Math.round(v / 10) * 10;
   let pick = null;      // { id(설계물), kind: 'zone'|'op', i(p.zones·p.ops에서의 차례) }
   let tipShown = false;
 
   const artOf = (el) => (el && el.kind === 'artwall' ? D.build(el).art || null : null);
-  const frontShown = () => ['front', 'all'].includes(DD().viewNow());
+  const frontShown = () => ['front', 'all'].includes(DD().viewNow()) && !(App.current && App.current.designFrame === true); // 틀만 보기에서는 쉼 (구역이 보이지 않음 — 그때는 틀 부재를 눌러 고름)
   const picked = (el) => (pick && el && pick.id === el.id ? pick : null);
   /** 경계가 높이 z에서 밀린 거리 (o: [아래, 가운데, 위]) */
   const offAt = (o, z, H) => (z <= H / 2 ? o[0] + ((o[1] - o[0]) * z) / (H / 2) : o[1] + ((o[2] - o[1]) * (z - H / 2)) / (H / 2));
@@ -156,7 +160,7 @@
   const esc = (s) => X().esc(s);
   function quick(el, c) {
     const R = artOf(el);
-    if (!R || !['front', 'all', 'top', 'side'].includes(c.v)) return null;
+    if (!R || !['front', 'all', 'top', 'side'].includes(c.v) || (App.current && App.current.designFrame === true)) return null;
     let pk = picked(el);
     const zones = Array.isArray(el.p.zones) ? el.p.zones : [], ops = Array.isArray(el.p.ops) ? el.p.ops : [];
     if (pk && ((pk.kind === 'zone' && !R.zones.some((z) => z.i === pk.i)) || (pk.kind === 'op' && !ops[pk.i]))) { pick = null; pk = null; } // 되돌리기 따위로 없어진 것
@@ -174,15 +178,15 @@
       return { key: `${el.id}|xz|${pk.i}|${q.t}|${q.x0}|${q.x1}|${z.c || ''}|${R.zones.length}|${c.compact}`, state: 'xzone', busy: true, html };
     }
     if (pk && pk.kind === 'op') {
-      const o = R.ops.find((q) => q.i === pk.i && !q.tier) || {}, r = ops[pk.i] || {}, t = AW.OP_DEF[r.t] ? r.t : 'niche', n = Math.round(Number(r.n) || 0);
+      const o = R.ops.find((q) => q.i === pk.i && !q.tier) || {}, r = ops[pk.i] || {}, t = AW.OP_DEF[r.t] ? r.t : 'niche', cnt = !!COUNT[t], n = cnt ? countOf(t, r, o.w) : 0;
       const hid = !R.ops.some((q) => q.i === pk.i); // 겹쳐서 그려지지 않은 것
       const html = `
         <div class="ds-q-row ds-q-main">
-          <button type="button" class="btn ds-q-name" data-dq="x-edit" title="속성 칸의 개구부·선반 목록 열기">${c.compact && (t === 'niche' || t === 'shelf')
-            ? `<b>${esc(OP_SHORT[t])}</b><small>${hid ? '겹쳐 빠짐' : t === 'shelf' ? `${Math.max(1, n || 1)}단` : `선반 ${n}`}</small>`
-            : `<b>${esc(OP_SHORT[t])}${t === 'niche' || t === 'shelf' ? ` · 선반 ${t === 'shelf' ? Math.max(1, n || 1) : n}` : ''}</b><small>${hid ? '다른 것과 겹쳐 빠짐' : `${esc(X().fmt(o.w))}${t === 'shelf' ? '' : ` × ${esc(X().fmt(o.h))}`}${c.compact ? '' : ` · 바닥에서 ${esc(X().fmt(o.s))}`}`}</small>`}</button>
+          <button type="button" class="btn ds-q-name" data-dq="x-edit" title="속성 칸의 개구부·선반 목록 열기">${c.compact && cnt
+            ? `<b>${esc(OP_SHORT[t])}</b><small>${hid ? '겹쳐 빠짐' : countText(t, n)}</small>`
+            : `<b>${esc(OP_SHORT[t])}${cnt ? ` · ${countText(t, n)}` : ''}</b><small>${hid ? '다른 것과 겹쳐 빠짐' : `${esc(X().fmt(o.w))}${t === 'shelf' ? '' : ` × ${esc(X().fmt(o.h))}`}${c.compact ? '' : ` · 바닥에서 ${esc(X().fmt(o.s))}`}`}</small>`}</button>
           <button type="button" class="btn" data-dq="x-odims" title="폭 · 높이 · 바닥에서 · 왼쪽에서 · 윗모양 · LED">치수</button>
-          ${t === 'niche' || t === 'shelf' ? '<button type="button" class="btn ds-q-sq" data-dq="x-shelf" data-d="-1" aria-label="선반 하나 줄이기" title="선반 하나 줄이기">−</button><button type="button" class="btn ds-q-sq" data-dq="x-shelf" data-d="1" aria-label="선반 하나 늘리기" title="선반 하나 늘리기">＋</button>' : ''}
+          ${cnt ? `<button type="button" class="btn ds-q-sq" data-dq="x-shelf" data-d="-1" aria-label="${t === 'cab' ? '문짝' : '선반'} 하나 줄이기" title="${t === 'cab' ? '문짝' : '선반'} 하나 줄이기">−</button><button type="button" class="btn ds-q-sq" data-dq="x-shelf" data-d="1" aria-label="${t === 'cab' ? '문짝' : '선반'} 하나 늘리기" title="${t === 'cab' ? '문짝' : '선반'} 하나 늘리기">＋</button>` : ''}
           <button type="button" class="btn btn-danger" data-dq="x-odel" title="지우기">삭제</button>
         </div>
         <div class="ds-q-row ds-q-chips" role="group" aria-label="종류">${AW.OP_KINDS.map(([k]) => `<button type="button" class="btn" data-dq="x-otype" data-t="${k}" aria-pressed="${k === t}">${esc(OP_SHORT[k])}</button>`).join('')}</div>`;
@@ -190,8 +194,8 @@
     }
     const add = (k, label, tip) => `<button type="button" class="btn ds-q-add" data-dq="x-add" data-k="${k}" title="${tip}">${label}</button>`;
     const html = `<div class="ds-q-row ds-q-main">${c.open ? `
-        ${add('zone', '＋구역', '마감이 다른 구역을 하나 더 (오른쪽 끝에)')}${add('niche', '＋니치', '움푹한 칸 (선반을 넣을 수 있음)')}${add('tv', '＋TV', 'TV를 매립하는 자리')}${add('shelf', '＋선반', '벽 앞으로 나오는 무지주 선반')}${add('pass', '＋통로', '뚫린 통로')}
-        ${c.tight ? '<button type="button" class="btn ds-q-x" data-dq="add-close" aria-label="넣기 접기" title="접기">✕</button>' : ''}` : '<button type="button" class="btn ds-q-add" data-dq="add-open" title="구역·니치·TV 자리·선반·통로 넣기">＋ 넣기</button>'}</div>
+        <div class="ds-q-scroll">${add('zone', '＋구역', '마감이 다른 구역을 하나 더 (오른쪽 끝에)')}${add('niche', '＋니치', '움푹한 칸 (선반을 넣을 수 있음)')}${add('tv', '＋TV', 'TV를 매립하는 자리')}${add('shelf', '＋선반', '벽 앞으로 나오는 무지주 선반')}${add('cab', '＋하부장', '벽 앞에 띄워 다는 장 (TV장)')}${add('fire', '＋벽난로', '전기 벽난로를 매립하는 자리')}${add('pass', '＋통로', '뚫린 통로')}</div>
+        ${c.tight ? '<button type="button" class="btn ds-q-x" data-dq="add-close" aria-label="넣기 접기" title="접기">✕</button>' : ''}` : '<button type="button" class="btn ds-q-add" data-dq="add-open" title="구역·니치·TV 자리·선반·하부장·벽난로·통로 넣기">＋ 넣기</button>'}</div>
       ${c.open && !c.compact ? '<p class="ds-q-note">정면도에서 구역이나 니치를 누르면 골라집니다 — 마감 바꾸기 · 끌어 옮기기 · 구역 사이 ↔ 점으로 폭 바꾸기</p>' : ''}`;
     return { key: `${el.id}|xn|${c.open}|${c.compact}|${c.tight}`, state: 'add', busy: !!c.open && c.tight, addopen: !!c.open, html };
   }
@@ -227,7 +231,7 @@
         }
         if (ops.length >= 12) { App.ui.toast('개구부·선반은 12개까지입니다.'); return false; }
         const d = AW.OP_DEF[k] || AW.OP_DEF.niche, w = Math.min(d.w, R.W - 300), h = k === 'shelf' ? 24 : Math.min(d.h, R.H - (k === 'pass' ? 0 : d.s) - 150), s = k === 'pass' ? 0 : Math.min(d.s, R.H - h - 150);
-        ops.push({ t: k, w, ...(k === 'shelf' ? {} : { h }), s, x: freeX(R, w, s, h), ...(k === 'niche' ? { head: 'flat', n: 2 } : k === 'shelf' ? { n: 1, dp: 220 } : k === 'pass' ? { head: 'flat' } : {}) });
+        ops.push({ t: k, w, ...(k === 'shelf' ? {} : { h }), s, x: freeX(R, w, s, h), ...(k === 'niche' ? { head: 'flat', n: 2 } : k === 'shelf' ? { n: 1, dp: 220 } : k === 'pass' ? { head: 'flat' } : k === 'cab' ? { dp: 400 } : {}) });
         setP(el, `${OP_SHORT[k]} 넣기`, { ops });
         setPick(el, { kind: 'op', i: ops.length - 1 });
         if (!D.build(D.current()).art.ops.some((o) => o.i === ops.length - 1)) App.ui.toast('빈 자리가 없어 다른 것과 겹칩니다 — 끌어 옮기거나 ‘치수’에서 자리를 바꾸세요.');
@@ -276,16 +280,23 @@
         const t = btn.dataset.t, od = AW.OP_DEF[o.t] || {}, nd = AW.OP_DEF[t] || {};
         if (t === o.t) return true;
         Object.entries(nd).forEach(([key, v]) => { if (o[key] == null || o[key] === od[key]) o[key] = v; });
+        const was = o.t;
         o.t = t;
         if (t === 'pass') o.s = 0; else if (!(o.s > 0) && t !== 'niche') o.s = nd.s;
         if (t === 'shelf' && !(o.n >= 1)) o.n = 1;
+        if (t === 'cab') { if (!(o.dp >= 250)) o.dp = 400; if (was !== 'cab') delete o.n; }  // 하부장: 깊이 400부터, 문짝 수는 폭에 맞춰 다시
+        else if (was === 'cab') { delete o.n; if (t === 'shelf') { o.n = 1; o.dp = 220; } else if (t === 'niche') o.n = 2; }
+        if (t === 'fire' || t === 'tv' || t === 'cab') delete o.head;
+        if (t === 'fire') delete o.led;
         setP(el, '개구부 종류 바꾸기', { ops });
         return true;
       }
-      case 'x-shelf': {
-        const d = Number(btn.dataset.d) || 0, lo = o.t === 'shelf' ? 1 : 0, hi = o.t === 'shelf' ? 6 : 8;
-        o.n = Math.max(lo, Math.min(hi, Math.round(Number(o.n) || lo) + d));
-        setP(el, '선반 수 바꾸기', { ops });
+      case 'x-shelf': { // 니치의 선반 · 무지주 선반의 단 · 하부장의 문짝
+        const d = Number(btn.dataset.d) || 0, lim = COUNT[o.t];
+        if (!lim) return false;
+        const R1 = R.ops.find((q) => q.i === pk.i && !q.tier) || {};
+        o.n = Math.max(lim[0], Math.min(lim[1], countOf(o.t, o, R1.w) + d));
+        setP(el, o.t === 'cab' ? '문짝 수 바꾸기' : '선반 수 바꾸기', { ops });
         return true;
       }
       case 'x-odel': ops.splice(pk.i, 1); pick = null; setP(el, '개구부 지우기', { ops }); return true;
@@ -314,7 +325,7 @@
   async function zoneDialog(el, i) {
     const R = artOf(el), q = R.zones.find((z) => z.i === i), z = el.p.zones[i] || {}, k = R.zones.indexOf(q), last = k === R.zones.length - 1, t = q.t, d = AW.FIN_DEF[t] || {};
     const F = X().numField, tile = t === 'hex' || t === 'tile' || t === 'brick';
-    let edge = z.edge || 'full';
+    let edge = z.edge || 'full', vled = z.led && z.led !== '0' && z.led !== 'none' ? '1' : '';
     const r = await App.ui.dialog({
       title: `구역 ${k + 1} — ${FIN_SHORT[t]}`,
       html: `<div class="field-grid">
@@ -328,9 +339,10 @@
           ${last ? '' : F('dsAzLean', '경계 기울기', Math.round(z.lean || 0)) + F('dsAzChev', '경계 꺾임 (− <, + >)', Math.round(z.chev || 0))}
         </div>
         ${tile ? `<div class="field"><span class="field-label">타일 가장자리</span>${X().segHtml('dsAzEdge', [['full', '반듯하게'], ['right', '오른쪽 흩어짐'], ['left', '왼쪽 흩어짐'], ['both', '양쪽']], edge)}</div>` : ''}
+        ${last ? '' : `<div class="field"><span class="field-label">오른쪽 경계 조명</span>${X().segHtml('dsAzLed', [['', '없음'], ['1', '세로 LED (라인조명)']], vled)}</div>`}
         <p class="props-meta">${last ? '마지막 구역은 남는 폭을 차지합니다 (폭은 왼쪽 구역이나 ↔ 점으로 바꿈). ' : '폭이 0이면 남는 폭을 나눠 가집니다. '}${t === 'wains' ? '' : '하단 웨인스코팅에 높이(예: 900)를 넣으면 그 아래는 몰딩 프레임과 허리 몰딩, 위는 이 마감이 됩니다. '}${t === 'hex' ? '육각 타일 크기는 마주 보는 변 사이입니다. ' : ''}${t === 'panel' ? '패널은 구역을 고르게 나눕니다. ' : ''}${last ? '' : '경계 기울기는 오른쪽 경계의 위쪽이 밀리는 거리, 꺾임은 가운데가 밀리는 거리입니다 (− 는 &lt; 모양, + 는 &gt; 모양 · 둘 중 하나만, 꺾임이 먼저).'}</p>`,
       actions: [{ id: 'cancel', label: '취소' }, { id: 'ok', label: '바꾸기', primary: true }],
-      onOpen(body) { X().segOn(body, 'dsAzEdge', (v) => { edge = v; }); },
+      onOpen(body) { X().segOn(body, 'dsAzEdge', (v) => { edge = v; }); X().segOn(body, 'dsAzLed', (v) => { vled = v; }); },
     });
     const now = D.current();
     if (r.id !== 'ok' || !now || now.id !== el.id || !now.p.zones[i]) return;
@@ -340,6 +352,7 @@
     put('a', 'dsAzA', 10, 2400, false); put('b', 'dsAzB', 0, 2400, false);
     put('dado', 'dsAzDado', 0, R.H - 300, true); put('lean', 'dsAzLean', -3000, 3000, true); put('chev', 'dsAzChev', -3000, 3000, true);
     if (tile) { if (edge === 'full') delete n.edge; else n.edge = edge; }
+    if (!last) { if (vled) n.led = '1'; else delete n.led; }
     setP(now, '구역 치수 바꾸기', { zones });
   }
   async function opDialog(el, i) {
@@ -350,14 +363,16 @@
       html: `<div class="field-grid">
           ${F('dsAoW', '폭', Math.round(o.w != null ? o.w : c.w || 600))}
           ${t === 'shelf' ? F('dsAoDp', '선반 깊이', Math.round(c.dp || 220)) : F('dsAoH', '높이', Math.round(o.h != null ? o.h : c.h || 900))}
+          ${t === 'cab' ? F('dsAoDp', '깊이 (벽에서)', Math.round(c.dp || 400)) : ''}
           ${F('dsAoX', '왼쪽에서', Math.round(o.x != null ? o.x : c.x || 0))}
           ${t === 'pass' ? '' : F('dsAoS', '바닥에서', Math.round(o.s != null ? o.s : c.s || 0))}
           ${t === 'niche' || t === 'shelf' ? F('dsAoN', t === 'shelf' ? '선반 단 수' : '선반 수 (0 없음)', Math.round(Number(c.n) || (t === 'shelf' ? 1 : 0)), t === 'shelf' ? '단' : '장') : ''}
+          ${t === 'cab' ? F('dsAoN', '문짝 수 (0 = 폭에 맞춤)', Math.round(Number(c.n) || 0), '짝') : ''}
           ${t === 'shelf' ? F('dsAoGap', '단 사이', Math.round(c.gap || 350)) : ''}
         </div>
         ${t === 'niche' || t === 'pass' ? `<div class="field"><span class="field-label">윗모양</span>${X().segHtml('dsAoHead', A.HEADS.map((h) => [h[0], h[1].replace(' (기본)', '')]), head)}</div>` : ''}
-        ${t === 'tv' ? '' : `<div class="field"><span class="field-label">LED</span>${X().segHtml('dsAoLed', [['none', '없음'], ...(t === 'shelf' ? [] : [['inner', '안쪽 둘레']]), ...(t === 'pass' ? [] : [['shelf', '선반 아래']])], led)}</div>`}
-        <p class="props-meta">${t === 'tv' ? 'TV 크기 어림: 55인치 1,230 × 710 · 65인치 1,450 × 830 · 75인치 1,680 × 960 · 85인치 1,900 × 1,080 (둘레에 여유를 더해 넣으세요). ' : ''}${t === 'shelf' ? '' : '니치·TV 자리의 깊이는 벽 두께에서 바탕판을 뺀 만큼입니다 (벽 두께는 속성에서). '}1200-36 같은 셈도 됩니다.</p>`,
+        ${t === 'tv' || t === 'fire' ? '' : `<div class="field"><span class="field-label">LED</span>${X().segHtml('dsAoLed', t === 'cab' ? [['none', '없음'], ['shelf', '아래 간접조명']] : [['none', '없음'], ...(t === 'shelf' ? [] : [['inner', '안쪽 둘레']]), ...(t === 'pass' ? [] : [['shelf', '선반 아래']])], t === 'cab' && led === 'inner' ? 'none' : led)}</div>`}
+        <p class="props-meta">${t === 'tv' ? 'TV 크기 어림: 55인치 1,230 × 710 · 65인치 1,450 × 830 · 75인치 1,680 × 960 · 85인치 1,900 × 1,080 (둘레에 여유를 더해 넣으세요). ' : ''}${t === 'fire' ? '매립형 전기 벽난로는 제품마다 자리 치수가 다릅니다 — 사양서의 매립 치수(폭 × 높이 × 깊이 150~200)를 넣으세요. ' : ''}${t === 'cab' ? '띄운 하부장은 벽 앞에 다는 장입니다. 문짝은 누르면 열리는 래치로 달리고(둘씩 짝지어 열림), 벽 속에 받침목이 들어갑니다. ' : ''}${t === 'shelf' || t === 'cab' ? '' : '니치·TV·벽난로 자리의 깊이는 벽 두께에서 바탕판을 뺀 만큼입니다 (벽 두께는 속성에서). '}1200-36 같은 셈도 됩니다.</p>`,
       actions: [{ id: 'cancel', label: '취소' }, { id: 'ok', label: '바꾸기', primary: true }],
       onOpen(body) { X().segOn(body, 'dsAoHead', (v) => { head = v; }); X().segOn(body, 'dsAoLed', (v) => { led = v; }); },
     });
@@ -365,10 +380,11 @@
     if (r.id !== 'ok' || !now || now.id !== el.id || !now.p.ops[i]) return;
     const ops = clone(now.p.ops), n = ops[i], val = (id) => { const e = r.body.querySelector(`#${id}`); return e ? X().calc(e.value) : NaN; };
     const put = (key, id, lo, hi) => { const v = val(id); if (Number.isFinite(v)) n[key] = Math.max(lo, Math.min(hi, Math.round(v))); };
-    put('w', 'dsAoW', 150, R.W); put('h', 'dsAoH', 150, R.H); put('x', 'dsAoX', 0, R.W); put('s', 'dsAoS', 0, R.H); put('dp', 'dsAoDp', 80, 600); put('gap', 'dsAoGap', 150, 900);
-    put('n', 'dsAoN', t === 'shelf' ? 1 : 0, t === 'shelf' ? 6 : 8);
+    put('w', 'dsAoW', 150, R.W); put('h', 'dsAoH', 150, R.H); put('x', 'dsAoX', 0, R.W); put('s', 'dsAoS', 0, R.H); put('dp', 'dsAoDp', t === 'cab' ? 200 : 80, t === 'cab' ? 700 : 600); put('gap', 'dsAoGap', 150, 900);
+    put('n', 'dsAoN', t === 'shelf' ? 1 : 0, t === 'niche' ? 8 : 6);
+    if (t === 'cab' && !(n.n > 0)) delete n.n;
     if (t === 'niche' || t === 'pass') n.head = head;
-    if (t !== 'tv') { if (led === 'none') delete n.led; else n.led = led; }
+    if (t !== 'tv' && t !== 'fire') { if (led === 'none') delete n.led; else n.led = led; }
     setP(now, '개구부 치수 바꾸기', { ops });
   }
 

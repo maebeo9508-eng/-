@@ -200,6 +200,8 @@
     if (hid) hid.setAttribute('aria-pressed', String(App.current.designHidden !== false));
     const drs = document.getElementById('btnDsDoors');
     if (drs) { drs.setAttribute('aria-pressed', String(App.current.designDoors !== false)); drs.hidden = !(el && el.kind !== 'model' && D().movable(el).doors); }
+    const frm = document.getElementById('btnDsFrame'); // 틀만 보기: 속 틀이 있는 설계(아트월·게이트)에서만
+    if (frm) { frm.setAttribute('aria-pressed', String(App.current.designFrame === true)); frm.hidden = !(el && el.kind !== 'model' && D().build(el).frame); }
     const v = viewNow();
     document.querySelectorAll('#dsViews [data-dview]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.dview === v)));
     syncEmpty();
@@ -224,7 +226,7 @@
               <button type="button" class="ds-start" data-kind="model"><b>내려받은 3D 모델</b><span>GLB·<wbr>OBJ·<wbr>DAE·<wbr>STL·<wbr>zip 파일 열어 보기</span></button>
             </div>
           </section>
-          ${[['벽 · 아트월', ['artwall', 'gate', 'archwall']], ['모양 가구 (사선 · 둥근 · 육각)', ['treeshelf', 'hexshelf', 'ladder', 'seat']], ['가구', ['kitchen', 'closet', 'cabinet', 'table', 'counter', 'shelf']], ['틀 · 전광판', ['frame', 'led']]].map(([group, kinds]) => `
+          ${[['벽 · 아트월', ['artwall', 'gate', 'archwall']], ['모양 가구 (사선 · 둥근 · 육각 · 아치)', ['archcase', 'stairshelf', 'ashelf', 'treeshelf', 'hexshelf', 'ladder', 'seat']], ['가구', ['kitchen', 'closet', 'cabinet', 'table', 'counter', 'shelf']], ['틀 · 전광판', ['frame', 'led']]].map(([group, kinds]) => `
           <div class="ds-new-sub">${esc(group)} <small>규격 예시에서 고르기</small></div>
           ${kinds.filter((k) => K[k]).map((k) => `
             <section class="ds-kind"><h3>${esc(K[k].label)}</h3>
@@ -435,7 +437,7 @@
   }
   function emptyHtml() {
     return `<div class="ds-props"><div class="empty"><div class="empty-title">설계물이 없습니다</div>
-      <p><b>자유 설계</b>로 판·막대를 하나씩 넣어 직접 만들거나, <b>아트월</b>(템바·웨인스코팅·타일·니치), 수납장·책장, 테이블(원형·육각·벌어진 다리), 나무 모양 책장·벌집 선반·의자, 카운터, 각파이프 틀, 전광판(LED) 틀을 치수로 만들고 재단표와 설계도면(PDF·DXF)을 뽑습니다. 내려받은 3D 모델(GLB·OBJ·DAE·STL, 압축파일째로도)을 열어 볼 수도 있습니다.</p>
+      <p><b>자유 설계</b>로 판·막대를 하나씩 넣어 직접 만들거나, <b>아트월</b>(템바·웨인스코팅·타일·니치·하부장·벽난로), 수납장·책장, 테이블(원형·육각·ㄱ자·벌어진 다리), 아치 책장·계단형 책장·A자 선반·나무 모양 책장·벌집 선반·의자, 카운터, 각파이프 틀, 전광판(LED) 틀을 치수로 만들고 재단표와 설계도면(PDF·DXF)을 뽑습니다. 내려받은 3D 모델(GLB·OBJ·DAE·STL, 압축파일째로도)을 열어 볼 수도 있습니다.</p>
       <button type="button" class="btn btn-primary" data-act="ds-new">＋ 새 설계</button></div></div>`;
   }
   /** 속성 칸을 그림 (props.js가 설계 모드일 때 부름) */
@@ -2067,12 +2069,13 @@
           <li><b>문·서랍</b>: 판을 고르고 <b>더보기 → 문·서랍</b>에서 문(왼쪽·오른쪽 경첩)·서랍 앞판·서랍 통으로 정하면 <b>3D 보기</b>에서 열립니다 (속성의 ‘3D에서 움직임’과 같음). 빈 칸에 맞는 문짝·서랍은 빈 칸을 눌러 넣습니다.</li>
           <li>같은 자리를 다시 누르면 <b>뒤에 있는 부재</b>가 골라집니다.</li>
           <li><span class="ds-dot is-teal"></span> 수납장·테이블처럼 값으로 만든 설계는 청록 점을 끌거나 전체 치수 숫자를 눌러 크기를 바꾸고, 하나씩 고치려면 부재를 눌러 <b>부재로 풀어 고치기</b>.</li>
-          <li><b>아트월</b>은 정면도에서 바로: <b>구역을 누르면</b> 아래에 마감(도장·웨인스코팅·템바·루바·타일…)·색·치수·나누기가 나오고, 구역 사이의 청록 <b>↔ 점</b>을 끌면 폭이 바뀝니다. <b>니치·TV 자리·선반</b>은 누르고 끌어 옮기고 주황 점으로 크기를 바꿉니다. 아무것도 안 골랐을 때의 <b>＋구역 · ＋니치 · ＋TV · ＋선반 · ＋통로</b>로 넣습니다.</li></ul>
+          <li><b>아트월</b>은 정면도에서 바로: <b>구역을 누르면</b> 아래에 마감(도장·웨인스코팅·템바·루바·타일…)·색·치수·나누기가 나오고, 구역 사이의 청록 <b>↔ 점</b>을 끌면 폭이 바뀝니다. <b>니치·TV 자리·선반·하부장·벽난로 자리</b>는 누르고 끌어 옮기고 주황 점으로 크기를 바꿉니다. 아무것도 안 골랐을 때의 <b>＋구역 · ＋니치 · ＋TV · ＋선반 · ＋하부장 · ＋벽난로 · ＋통로</b>로 넣습니다. 구역 <b>치수</b>에서 경계에 세로 조명을 켤 수 있습니다.</li>
+          <li><b>틀만</b>(아트월·게이트): 위쪽 표시 단추 <b>틀만</b>을 켜면 마감·바탕판이 빠지고 속 틀과 부재 이름(샛기둥·킹스터드·헤더·크리플…), 개구부의 틀 안치수가 나옵니다 — 그때는 틀 부재를 눌러 길이를 봅니다.</li></ul>
         <h3>4. 입체(3D)에서</h3>
         <ul><li>빈 곳을 끌면 돌아가고, 방향 단추(앞·오른쪽·뒤·왼쪽·위)로 보는 쪽을 정합니다.</li>
           <li>고른 부재를 끌면 바닥을 따라(옆에서 보면 좌우·위아래로) 옮겨지고, 위쪽 <b>↕</b> 점은 높이, 주황 점은 그 면을 늘이고 줄입니다. 점을 그냥 누르면 숫자로 넣습니다.</li></ul>
         <h3>5. 뽑기</h3>
-        <ul><li><b>집계</b>에 부재표(부품 기호·재단 치수·원장 수·재료비), <b>설계도면</b>(PDF: 도면 · 조립도 · 부재표)·DXF·CSV. <b>사물로 등록</b>하면 인테리어·조감도 도면에 놓을 수 있습니다.</li>
+        <ul><li><b>집계</b>에 부재표(부품 기호·재단 치수·원장 수·재료비), <b>설계도면</b>(PDF: 도면 · 틀 도면 · 조립도 · 부재표)·DXF·CSV. <b>사물로 등록</b>하면 인테리어·조감도 도면에 놓을 수 있습니다.</li>
           <li>재단한 판에 부품 기호를 적어 두고 <b>조립</b> 그림대로 맞추면 됩니다 (벌린 거리는 보기 좋게 잡은 것).</li></ul>
       </div>`,
       actions: [{ id: 'close', label: '닫기', primary: true }],
@@ -2385,7 +2388,8 @@
       if (!b) return;
       if (b.dataset.design) setCurrent(b.dataset.design); else act(b.dataset.act);
     });
-    const toggle = (id, key) => { const b = document.getElementById(id); if (b) b.addEventListener('click', () => { App.current[key] = App.current[key] === false; App.ui.emit('current'); syncBar(); render(); }); };
+    const toggle = (id, key, off = false) => { const b = document.getElementById(id); if (b) b.addEventListener('click', () => { App.current[key] = off ? App.current[key] !== true : App.current[key] === false; App.ui.emit('current'); syncBar(); if (off) { sel = null; formKey = ''; quickKey = ''; refreshPanes(); renderQuick(); } render(); }); }; // off: 처음에 꺼져 있는 것
+    toggle('btnDsFrame', 'designFrame', true);
     toggle('btnDsDims', 'designDims');
     toggle('btnDsHidden', 'designHidden');
     toggle('btnDsDoors', 'designDoors');
