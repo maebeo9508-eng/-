@@ -77,8 +77,15 @@
   function orthoShapes(L, view, vis = null) {
     const P = projector(L)[view];
     const near = view === 'front' ? (q, c) => -Math.min(...c.map((p) => p[1])) : view === 'top' ? (q, c) => Math.max(...c.map((p) => p[2])) : (q, c) => Math.max(...c.map((p) => p[0]));
+    const toward = view === 'front' ? [0, -1, 0] : view === 'top' ? [0, 0, 1] : [1, 0, 0]; // 그 그림을 보는 사람 쪽
     return (vis ? L.B.parts.filter(vis) : L.B.parts).filter((q) => !q.halo && !q.ghost).map((q) => {
       const c = D().corners(q);
+      if (D().rotated(q)) { // 어느 방향으로든 돌린 부재: 판이 이 그림을 거의 마주 보면 그쪽 면의 모양(오목한 것도 그대로), 아니면 구석들을 둘러싼 껍질
+        const fs = D().solidFaces(q);
+        let best = null;
+        (q.s === 'box' ? [] : fs.slice(0, 2)).forEach((f) => { const nl = Math.hypot(f.n[0], f.n[1], f.n[2]) || 1, dd = (f.n[0] * toward[0] + f.n[1] * toward[1] + f.n[2] * toward[2]) / nl; if (dd > 0.7 && (!best || dd > best.dd)) best = { f, dd }; });
+        return { q, key: near(q, c), poly: best ? best.f.pts.map(P) : hull(fs.flatMap((f) => f.pts).map(P)), ...(q.soft ? { soft: true } : {}), ...(q.wire ? { outline: true } : {}) };
+      }
       // 곡선·다각형 부재(아치·니치·아치문, 육각 상판, 사다리꼴 옆판): 윤곽이 놓인 면을 마주 보는 그림에서는 윤곽 그대로, 다른 그림은 둘러싼 네모
       const pax = q.s === 'poly' || q.s === 'arc' ? (q.ax === 'x' || q.ax === 'z' ? q.ax : 'y') : null;
       const curved = !!pax && RND_VIEW[pax] === view;
@@ -101,6 +108,19 @@
     const view = [1, -1, 1]; // 보는 사람 쪽 (오른쪽·앞·위)
     const F = [[0, 1, 2, 3], [4, 7, 6, 5], [0, 4, 5, 1], [1, 5, 6, 2], [2, 6, 7, 3], [3, 7, 4, 0]]; // corners 차례 [아래 4, 위 4] 기준의 여섯 면 (바깥에서 봐서 반시계가 아닐 수도 있어 법선으로 가림)
     (vis ? L.B.parts.filter(vis) : L.B.parts).filter((q) => !q.halo && !q.ghost).forEach((q) => {
+      if (D().rotated(q)) { // 돌린(rm) 부재: 겉면마다 바깥 방향을 돌려서 보는 쪽 면만
+        const fs = D().solidFaces(q);
+        let top = -Infinity;
+        fs.forEach((f) => {
+          const n = f.n, nl = Math.hypot(n[0], n[1], n[2]) || 1;
+          if ((n[0] * view[0] + n[1] * view[1] + n[2] * view[2]) / nl <= 1e-6) return;
+          const fc = [0, 1, 2].map((k) => f.pts.reduce((t, p) => t + p[k], 0) / f.pts.length), key = fc[0] - fc[1] + fc[2];
+          top = Math.max(top, key);
+          out.push({ q, key, poly: f.pts.map(P), shade: n[2] / nl > 0.6 ? 0.28 : n[0] / nl > 0.5 ? -0.16 : 0, ...(f.soft ? { soft: true } : {}) });
+        });
+        if (fs.some((f) => f.soft)) out.push({ q, key: top + 1e-3, poly: hull(fs.flatMap((f) => f.pts).map(P)), outline: true });
+        return;
+      }
       if (q.s === 'rnd') { // 둥근 부재: 두 둥근 면 + 둘레 띠, 보는 쪽을 향한 면만
         const O = D().rndOutline(q), [ku, kv] = D().RND_AX[q.ax] || [0, 1], ka = 3 - ku - kv, a0 = [q.x, q.y, q.z][ka], a1 = a0 + [q.w, q.d, q.h][ka];
         const A = O.map(([u, v]) => D().rndPoint(q, u, v, a0)), Bc = O.map(([u, v]) => D().rndPoint(q, u, v, a1));

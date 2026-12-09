@@ -97,15 +97,69 @@
     pts.forEach(([u, v]) => { if (u < mx) mx = u; if (v < mz) mz = v; if (u > Mx) Mx = u; if (v > Mz) Mz = v; });
     return { pts: pts.map(([u, v]) => [r1(u - mx), r1(v - mz)]), ox: mx, oz: mz, w: r1(Mx - mx), h: r1(Mz - mz) };
   }
+  /* ── 다각형의 둥근 모서리와 휜 변: rv(꼭짓점마다 반지름 mm) · bw(변 i = 점 i → i+1 마다 휘는 깊이 mm, 점 차례로 갈 때 왼쪽이 +).
+     pts는 그대로 ‘조절점’이고, 그림·3D·넓이는 펼친 윤곽(expandOutline)으로 — 꼭짓점을 끌어도 둥근 모양이 따라감 ── */
+  const curvy = (q) => !!q && ((Array.isArray(q.rv) && q.rv.some((r) => r > 0)) || (Array.isArray(q.bw) && q.bw.some((b) => Math.abs(b) > 0.05)));
+  /** 변 A→B를 깊이 s만큼 휜 호의 가운데 점들 (끝점은 빼고). 깊이는 변 길이의 0.95배까지 */
+  function bulgePts(A, B, s0) {
+    const dx = B[0] - A[0], dy = B[1] - A[1], L = Math.hypot(dx, dy);
+    if (L < 1e-6 || Math.abs(s0) < 0.05) return [];
+    const s = Math.max(-L * 0.95, Math.min(L * 0.95, s0)), nx = -dy / L, ny = dx / L, mx = (A[0] + B[0]) / 2, my = (A[1] + B[1]) / 2;
+    const R = (L * L / 4 + s * s) / (2 * Math.abs(s)), k = s - Math.sign(s) * R, cx = mx + nx * k, cy = my + ny * k;
+    const TAU = Math.PI * 2, nm = (a) => ((a % TAU) + TAU) % TAU;
+    const a0 = Math.atan2(A[1] - cy, A[0] - cx), ccw = nm(Math.atan2(B[1] - cy, B[0] - cx) - a0), dm = nm(Math.atan2(my + ny * s - cy, mx + nx * s - cx) - a0);
+    const sweep = dm < ccw ? ccw : ccw - TAU, N = 2 * Math.max(2, Math.min(20, Math.ceil(Math.abs(sweep) / (Math.PI / 10)))); // 짝수: 호 꼭대기가 늘 점 하나 (둘러싼 네모가 정확히)
+    const out = [];
+    for (let i = 1; i < N; i++) { const a = a0 + (sweep * i) / N; out.push([cx + R * Math.cos(a), cy + R * Math.sin(a)]); }
+    return out;
+  }
+  /** 꼭짓점 V(이웃 A·B)를 반지름 r로 둥글게 한 호 (두 접점 포함). 반지름은 양쪽 변의 반까지로 줄임 */
+  function filletPts(A, V, B, r0) {
+    const ax = A[0] - V[0], ay = A[1] - V[1], bx = B[0] - V[0], by = B[1] - V[1], la = Math.hypot(ax, ay), lb = Math.hypot(bx, by);
+    if (la < 1e-6 || lb < 1e-6) return null;
+    const u1 = [ax / la, ay / la], u2 = [bx / lb, by / lb], th = Math.acos(Math.max(-1, Math.min(1, u1[0] * u2[0] + u1[1] * u2[1])));
+    if (th < 0.02 || th > Math.PI - 0.02) return null;
+    let t = r0 / Math.tan(th / 2), r = r0;
+    const tmax = Math.min(la, lb) * 0.5;
+    if (t > tmax) { t = tmax; r = t * Math.tan(th / 2); }
+    const T1 = [V[0] + u1[0] * t, V[1] + u1[1] * t], T2 = [V[0] + u2[0] * t, V[1] + u2[1] * t];
+    const bl = Math.hypot(u1[0] + u2[0], u1[1] + u2[1]) || 1, dc = r / Math.sin(th / 2), C = [V[0] + ((u1[0] + u2[0]) / bl) * dc, V[1] + ((u1[1] + u2[1]) / bl) * dc];
+    const a0 = Math.atan2(T1[1] - C[1], T1[0] - C[0]);
+    let sw = Math.atan2(T2[1] - C[1], T2[0] - C[0]) - a0;
+    while (sw > Math.PI) sw -= 2 * Math.PI;
+    while (sw < -Math.PI) sw += 2 * Math.PI;
+    const N = Math.max(2, Math.min(18, Math.ceil(Math.abs(sw) / (Math.PI / 18)))), out = [T1];
+    for (let i = 1; i < N; i++) { const a = a0 + (sw * i) / N; out.push([C[0] + r * Math.cos(a), C[1] + r * Math.sin(a)]); }
+    out.push(T2);
+    return out;
+  }
+  /** 조절점 P(절대 좌표)와 rv·bw → 펼친 윤곽. 휜 변에 닿은 꼭짓점은 둥글게 하지 않음 */
+  function expandOutline(P, rv, bw) {
+    const n = P.length, bend = (i) => (Array.isArray(bw) ? +bw[i] || 0 : 0), out = [];
+    for (let i = 0; i < n; i++) {
+      const r = Array.isArray(rv) ? +rv[i] || 0 : 0, ip = (i + n - 1) % n, j = (i + 1) % n;
+      const f = r > 0 && Math.abs(bend(ip)) <= 0.05 && Math.abs(bend(i)) <= 0.05 ? filletPts(P[ip], P[i], P[j], r) : null;
+      if (f) out.push(...f); else out.push(P[i]);
+      out.push(...bulgePts(P[i], P[j], bend(i)));
+    }
+    return out;
+  }
+  /** norm2와 같되, 휜 변이 꼭짓점 밖으로 나가면 둘러싼 네모를 그만큼 넓힘 (o: { rv, bw }) */
+  function norm2c(P, o) {
+    if (!curvy(o)) return norm2(P);
+    let mx = Infinity, mz = Infinity, Mx = -Infinity, Mz = -Infinity;
+    [...P, ...expandOutline(P, o.rv, o.bw)].forEach(([u, v]) => { if (u < mx) mx = u; if (v < mz) mz = v; if (u > Mx) Mx = u; if (v > Mz) Mz = v; });
+    return { pts: P.map(([u, v]) => [r1(u - mx), r1(v - mz)]), ox: mx, oz: mz, w: r1(Mx - mx), h: r1(Mz - mz) };
+  }
   /** 윤곽 다각형(절대 [x, z])으로 판 하나: Y로 y부터 두께 d */
   function poly(n, m, P, y, d, o = {}) {
-    const N = norm2(P);
+    const N = norm2c(P, o);
     return { s: 'poly', n, m, role: 'panel', x: r1(N.ox), y: r1(y), z: r1(N.oz), w: Math.max(1, N.w), d: r1(d), h: Math.max(1, N.h), pts: N.pts, ...o };
   }
   /** 다른 면의 다각형 판: ax 면의 윤곽 P(절대 [u, v])를 그 축으로 a0부터 두께 t만큼 밂. ax 'y'는 poly()와 같음 */
   function polyOn(ax, n, m, P, a0, t, o = {}) {
     if (ax !== 'x' && ax !== 'z') return poly(n, m, P, a0, t, o);
-    const N = norm2(P), [ku, kv] = PLANE[ax], lo = [0, 0, 0], sz = [0, 0, 0];
+    const N = norm2c(P, o), [ku, kv] = PLANE[ax], lo = [0, 0, 0], sz = [0, 0, 0];
     lo[ku] = N.ox; lo[kv] = N.oz; lo[3 - ku - kv] = a0;
     sz[ku] = Math.max(1, N.w); sz[kv] = Math.max(1, N.h); sz[3 - ku - kv] = t;
     return { s: 'poly', n, m, role: 'panel', ax, x: r1(lo[0]), y: r1(lo[1]), z: r1(lo[2]), w: r1(sz[0]), d: r1(sz[1]), h: r1(sz[2]), pts: N.pts, ...o };
@@ -137,7 +191,7 @@
   const outline2 = (q) => {
     if (q.s !== 'poly' && q.s !== 'arc') return [[q.x, q.z], [q.x + q.w, q.z], [q.x + q.w, q.z + q.h], [q.x, q.z + q.h]];
     const [ku, kv] = planeOf(q), lo = [q.x, q.y, q.z], P = q.pts.map(([u, v]) => [lo[ku] + u, lo[kv] + v]);
-    return q.s === 'poly' ? P : bandOf(P, q.t);
+    return q.s === 'poly' ? (curvy(q) ? expandOutline(P, q.rv, q.bw) : P) : bandOf(P, q.t);
   };
   /** 다각형·띠의 미는 축 범위 [a0, a1]과 두께(판은 미는 길이, 띠는 t) */
   const spanOf = (q) => { const ka = planeOf(q)[2], a0 = [q.x, q.y, q.z][ka]; return [a0, a0 + [q.w, q.d, q.h][ka]]; };
@@ -145,6 +199,146 @@
   const polyArea = (P) => { let A = 0; P.forEach((p, i) => { const r = P[(i + 1) % P.length]; A += p[0] * r[1] - r[0] * p[1]; }); return Math.abs(A) / 2; };
   /** 휘어 붙이는 띠의 길이 (곡선을 따라) */
   const arcLen = (q) => { let L = 0; for (let i = 0; i + 1 < q.pts.length; i++) L += Math.hypot(q.pts[i + 1][0] - q.pts[i][0], q.pts[i + 1][1] - q.pts[i][1]); return L; };
+  /* ── 자유 회전: 한 축으로 기운 상자는 ra·rd, 두 방향 이상으로 돌린 것(또는 다각형·둥근 판을 그 면 밖으로 돌린 것)은 회전 행렬 rm
+     (행 우선 9개, 둘러싼 상자 x·y·z·w·d·h의 가운데를 축으로). 그림마다 마주 보는 축: 정면 y · 평면 z · 측면 x (그 그림에서 화면 반시계가 +) ── */
+  const VIEW_AX = { front: 'y', top: 'z', side: 'x' };
+  const I3 = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+  /** 축 ax의 면(PLANE[ax])에서 deg도 돌리는 행렬 (ku → kv 쪽이 +) */
+  function planeRot(ax, deg) {
+    const [ku, kv] = PLANE[ax] || PLANE.y, t = (deg * Math.PI) / 180, c = Math.cos(t), s = Math.sin(t), M = I3.slice();
+    M[ku * 3 + ku] = c; M[ku * 3 + kv] = -s; M[kv * 3 + ku] = s; M[kv * 3 + kv] = c;
+    return M;
+  }
+  const mul3 = (A, B) => { const o = new Array(9).fill(0); for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) for (let k = 0; k < 3; k++) o[i * 3 + j] += A[i * 3 + k] * B[k * 3 + j]; return o; };
+  const apply3 = (M, v) => [M[0] * v[0] + M[1] * v[1] + M[2] * v[2], M[3] * v[0] + M[4] * v[1] + M[5] * v[2], M[6] * v[0] + M[7] * v[1] + M[8] * v[2]];
+  const rotAbout = (M, c, p) => { const r = apply3(M, [p[0] - c[0], p[1] - c[1], p[2] - c[2]]); return [c[0] + r[0], c[1] + r[1], c[2] + r[2]]; };
+  /** 회전 행렬인지 (행이 단위 길이이고 서로 직각, 뒤집힘 없음) */
+  function isRot(M) {
+    if (!Array.isArray(M) || M.length !== 9 || !M.every((v) => Number.isFinite(v))) return false;
+    const row = (i) => [M[i * 3], M[i * 3 + 1], M[i * 3 + 2]], d = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], r = [row(0), row(1), row(2)];
+    const det = r[0][0] * (r[1][1] * r[2][2] - r[1][2] * r[2][1]) - r[0][1] * (r[1][0] * r[2][2] - r[1][2] * r[2][0]) + r[0][2] * (r[1][0] * r[2][1] - r[1][1] * r[2][0]);
+    return r.every((a) => Math.abs(d(a, a) - 1) < 2e-3) && Math.abs(d(r[0], r[1])) < 2e-3 && Math.abs(d(r[0], r[2])) < 2e-3 && Math.abs(d(r[1], r[2])) < 2e-3 && det > 0.99;
+  }
+  /** 행렬이 한 축만으로 도는 것이면 { ra, rd }, 돌지 않으면 null, 두 방향 이상이면 false */
+  function asSingle(M) {
+    for (const ax of ['x', 'y', 'z']) {
+      const [ku, kv] = PLANE[ax], k = 3 - ku - kv;
+      if (Math.abs(M[k * 3 + k] - 1) < 1e-4 && [ku, kv].every((j) => Math.abs(M[k * 3 + j]) < 1e-4 && Math.abs(M[j * 3 + k]) < 1e-4)) {
+        let rd = (Math.atan2(M[kv * 3 + ku], M[ku * 3 + ku]) * 180) / Math.PI;
+        rd = Math.round(rd * 10) / 10;
+        if (rd <= -180) rd += 360;
+        return Math.abs(rd) < 0.05 || Math.abs(Math.abs(rd) - 360) < 0.05 ? null : { ra: ax, rd };
+      }
+    }
+    return false;
+  }
+  /** 회전 행렬을 가진 부재인지 (막대는 끝 점을 돌리므로 없음) */
+  const rotated = (q) => !!q && q.s !== 'bar' && Array.isArray(q.rm) && q.rm.length === 9;
+  /** 어떤 식으로든 돌아간 부재 (한 축으로 기운 상자 · 회전 행렬) */
+  const turned = (q) => tilted(q) || rotated(q);
+  /** 부재의 회전 행렬 (안 돌았으면 null) */
+  const rotOf = (q) => (rotated(q) ? q.rm : tilted(q) ? planeRot(q.ra, q.rd) : null);
+  const normDeg = (d) => { let v = ((((d + 180) % 360) + 360) % 360) - 180; if (v === -180) v = 180; return Math.round(v * 10) / 10; };
+  /** 행렬이 축끼리만 바꾸는 것(90°씩)이면 { p: 축 i가 가는 축, sg: 부호 }, 아니면 null */
+  function signedPerm(M) {
+    const p = [-1, -1, -1], sg = [0, 0, 0];
+    for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) {
+      const v = M[i * 3 + j];
+      if (Math.abs(Math.abs(v) - 1) < 1e-4) { if (p[j] >= 0) return null; p[j] = i; sg[j] = Math.sign(v); } else if (Math.abs(v) > 1e-4) return null;
+    }
+    return p.every((x) => x >= 0) && new Set(p).size === 3 ? { p, sg } : null;
+  }
+  /** 90°씩 돌린 것은 회전 없이 축만 바꾼 부재로: 상자·둥근 판은 치수(와 둥근 면의 축)를, 다각형·띠는 윤곽이 놓인 면을 바꿈. 가운데는 그대로 */
+  function axisTurn(q, M, P) {
+    const cen = [q.x + q.w / 2, q.y + q.d / 2, q.z + q.h / 2], sz = [q.w, q.d, q.h], ns = [0, 0, 0];
+    for (let i = 0; i < 3; i++) ns[P.p[i]] = sz[i];
+    const clear = { ra: undefined, rd: undefined, rm: undefined, mv: undefined, mo: undefined, mx: undefined };
+    if (q.s === 'poly' || q.s === 'arc') {
+      const [ku, kv, ka] = planeOf(q), nka = P.p[ka], nax = 'xyz'[nka], [nu, nv] = PLANE[nax], lo = [q.x, q.y, q.z];
+      let abs = q.pts.map(([u, v]) => { const r = rotAbout(M, cen, planePt(q.ax, lo[ku] + u, lo[kv] + v, cen[ka])); return [r[nu], r[nv]]; });
+      const det2 = M[nu * 3 + ku] * M[nv * 3 + kv] - M[nu * 3 + kv] * M[nv * 3 + ku], t = sz[ka], a0 = cen[nka] - t / 2;
+      if (q.s === 'arc') { if (det2 < 0) abs = abs.reverse(); const A = arcOn(nax, q.n, q.m, abs, a0, t, q.t); return { x: A.x, y: A.y, z: A.z, w: A.w, d: A.d, h: A.h, pts: A.pts, ax: nax === 'y' ? undefined : nax, ...clear }; }
+      const bw = Array.isArray(q.bw) && det2 < 0 ? q.bw.map((b) => -b) : q.bw; // 면 안에서 뒤집히면 왼쪽·오른쪽이 바뀜
+      const Q = polyOn(nax, q.n, q.m, abs, a0, t, { rv: q.rv, bw });
+      return { x: Q.x, y: Q.y, z: Q.z, w: Q.w, d: Q.d, h: Q.h, pts: Q.pts, ax: nax === 'y' ? undefined : nax, ...(bw ? { bw } : {}), ...clear };
+    }
+    const out = { x: r1(cen[0] - ns[0] / 2), y: r1(cen[1] - ns[1] / 2), z: r1(cen[2] - ns[2] / 2), w: r1(ns[0]), d: r1(ns[1]), h: r1(ns[2]), ...clear };
+    if (q.s === 'rnd') out.ax = 'xyz'[P.p['xyz'.indexOf(q.ax || 'z')]];
+    return out;
+  }
+  /** 고친 값: 부재(저장된 모습) q를 축 ax(그 축을 마주 보는 그림의 화면 반시계가 +)로 deg도 돌림. 가운데는 그대로.
+      막대는 끝 점을, 다각형·띠는 그 면에서 돌리면 점을, 상자는 한 축이면 ra·rd를, 그 밖은 회전 행렬을 바꿈. 바꿀 것이 없으면 {} */
+  function rotateBy(q, ax, deg) {
+    if (!q || !PLANE[ax] || !Number.isFinite(deg) || Math.abs(deg) < 1e-6) return {};
+    const R = planeRot(ax, deg), [ku, kv] = PLANE[ax];
+    if (q.s === 'bar') {
+      const c = [0, 1, 2].map((k) => (q.a[k] + q.b[k]) / 2), turn = (p) => rotAbout(R, c, p).map(r1);
+      return { a: turn(q.a), b: turn(q.b) };
+    }
+    const cen = [q.x + q.w / 2, q.y + q.d / 2, q.z + q.h / 2], off = { mv: undefined, mo: undefined, mx: undefined };
+    if ((q.s === 'poly' || q.s === 'arc') && !rotated(q) && (q.ax === 'x' || q.ax === 'z' ? q.ax : 'y') === ax) { // 윤곽이 놓인 면에서: 점을 돌림
+      const lo = [q.x, q.y, q.z], ka = 3 - ku - kv, c = Math.cos((deg * Math.PI) / 180), s = Math.sin((deg * Math.PI) / 180);
+      const abs = q.pts.map(([u, v]) => { const du = lo[ku] + u - cen[ku], dv = lo[kv] + v - cen[kv]; return [cen[ku] + du * c - dv * s, cen[kv] + du * s + dv * c]; });
+      const sz = [q.w, q.d, q.h], P = q.s === 'poly' ? polyOn(q.ax || 'y', q.n, q.m, abs, lo[ka], sz[ka], { rv: q.rv, bw: q.bw }) : arcOn(q.ax || 'y', q.n, q.m, abs, lo[ka], sz[ka], q.t);
+      return { x: P.x, y: P.y, z: P.z, w: P.w, d: P.d, h: P.h, pts: P.pts, ...(q.s === 'poly' ? {} : { t: P.t }) };
+    }
+    const M = mul3(R, rotOf(q) || I3).map((v) => Math.round(v * 1e6) / 1e6), perm = signedPerm(M);
+    if (perm) return axisTurn(q, M, perm); // 90°씩: 축만 바꾼 반듯한 부재로 (곧게 돌아온 것 포함)
+    const one = q.s === 'box' ? asSingle(M) : false;
+    if (one) return { ra: one.ra, rd: one.rd, rm: undefined, ...off };
+    return { rm: M, ra: undefined, rd: undefined, ...off };
+  }
+  /** 고친 값: 지금 그림에서 좌우(h) 또는 위아래(v)로 뒤집기. 상자는 가운데에 대칭이라 회전으로 바꿔 둠. 못 뒤집으면 null */
+  function flipBy(q, view, dir) {
+    const AXV = { front: [0, 2], top: [0, 1], side: [1, 2] }[view] || [0, 2], k = dir === 'v' ? AXV[1] : AXV[0];
+    if (q.s === 'bar') { const c = (q.a[k] + q.b[k]) / 2, f = (p) => p.map((v, i) => (i === k ? r1(2 * c - v) : v)); return { a: f(q.a), b: f(q.b) }; }
+    if ((q.s === 'poly' || q.s === 'arc') && !rotated(q)) {
+      const [ku, kv, ka] = planeOf(q);
+      if (k === ka) return {}; // 두께 쪽으로 뒤집기: 판 모양은 그대로
+      const lo = [q.x, q.y, q.z], sz = [q.w, q.d, q.h], c = lo[k] + sz[k] / 2;
+      const abs = q.pts.map(([u, v]) => { const p = [0, 0, 0]; p[ku] = lo[ku] + u; p[kv] = lo[kv] + v; p[k] = 2 * c - p[k]; return [p[ku], p[kv]]; });
+      if (q.s === 'arc') { const P = arcOn(q.ax || 'y', q.n, q.m, abs.reverse(), lo[ka], sz[ka], q.t); return { x: P.x, y: P.y, z: P.z, w: P.w, d: P.d, h: P.h, pts: P.pts }; }
+      const bw = Array.isArray(q.bw) ? q.bw.map((b) => -b) : undefined; // 거울에 비치면 왼쪽·오른쪽이 바뀜
+      const P = polyOn(q.ax || 'y', q.n, q.m, abs, lo[ka], sz[ka], { rv: q.rv, bw });
+      return { x: P.x, y: P.y, z: P.z, w: P.w, d: P.d, h: P.h, pts: P.pts, ...(bw ? { bw } : {}) };
+    }
+    const R = rotOf(q);
+    if (!R) return {}; // 돌지 않은 상자·둥근 판: 뒤집어도 같음
+    if (q.s !== 'box' && q.s !== 'rnd') return null;
+    const F = I3.slice(); F[k * 3 + k] = -1;
+    // 뒤집은 돌린 상자 = (F · R · S) 로 돈 상자. S는 상자 자기 축 하나를 뒤집는 것 (상자는 자기 축에 대칭) — 뒤집힘 없는 회전이 되게 고름
+    const S = I3.slice(); S[0] = -1;
+    const M = mul3(mul3(F, R), S).map((v) => Math.round(v * 1e6) / 1e6), perm = signedPerm(M);
+    if (perm) return axisTurn(q, M, perm);
+    const one = q.s === 'box' ? asSingle(M) : false;
+    if (one) return { ra: one.ra, rd: one.rd, rm: undefined };
+    return { rm: M, ra: undefined, rd: undefined };
+  }
+  /** 부재의 겉면들 (돌린 것은 돌린 자리): [{ pts: [[x, y, z]…], n: 바깥 방향, soft }] — 돌린(rm) 부재를 그릴 때 */
+  function solidFaces(q) {
+    const R = rotated(q) ? q.rm : null, cen = [q.x + q.w / 2, q.y + q.d / 2, q.z + q.h / 2], out = [];
+    const add = (pts, n, soft) => out.push({ pts: R ? pts.map((p) => rotAbout(R, cen, p)) : pts, n: R ? apply3(R, n) : n, ...(soft ? { soft: true } : {}) });
+    if (q.s !== 'poly' && q.s !== 'arc' && q.s !== 'rnd') {
+      const c = rawCorners(q);
+      [[0, 3, 2, 1, [0, 0, -1]], [4, 5, 6, 7, [0, 0, 1]], [0, 1, 5, 4, [0, -1, 0]], [1, 2, 6, 5, [1, 0, 0]], [2, 3, 7, 6, [0, 1, 0]], [3, 0, 4, 7, [-1, 0, 0]]].forEach(([a, b, e, f, n]) => add([c[a], c[b], c[e], c[f]], n));
+      return out;
+    }
+    let O, ku, kv, ka, a0, a1, P3;
+    if (q.s === 'rnd') { [ku, kv] = RND_AX[q.ax] || RND_AX.z; ka = 3 - ku - kv; O = rndOutline(q); a0 = [q.x, q.y, q.z][ka]; a1 = a0 + [q.w, q.d, q.h][ka]; P3 = (p, a) => rndPoint(q, p[0], p[1], a); }
+    else { [ku, kv, ka] = planeOf(q); O = outline2(q); [a0, a1] = spanOf(q); P3 = (p, a) => planePt(q.ax, p[0], p[1], a); }
+    let A = 0;
+    O.forEach((p, i) => { const r = O[(i + 1) % O.length]; A += p[0] * r[1] - r[0] * p[1]; });
+    const nA = [0, 0, 0], nB = [0, 0, 0]; nA[ka] = -1; nB[ka] = 1;
+    add(O.map((p) => P3(p, a0)), nA); add(O.map((p) => P3(p, a1)), nB);
+    const soft = O.length > 8;
+    O.forEach((p, i) => {
+      const r = O[(i + 1) % O.length], du = r[0] - p[0], dv = r[1] - p[1], l = Math.hypot(du, dv);
+      if (l < 1e-6) return;
+      const n = [0, 0, 0]; n[ku] = (A > 0 ? dv : -dv) / l; n[kv] = (A > 0 ? -du : du) / l;
+      add([P3(p, a0), P3(r, a0), P3(r, a1), P3(p, a1)], n, soft);
+    });
+    return out;
+  }
   /** 다각형을 세로 띠로 나눔: [[xa, xb, 아래a, 아래b, 위a, 위b]…] — 띠 안에는 꼭짓점이 없어서 위·아래 선이 곧음 (3D 모형용) */
   function polyStrips(P) {
     const xs = [...new Set(P.map((p) => Math.round(p[0] * 100) / 100))].sort((a, b) => a - b), out = [];
@@ -188,6 +382,12 @@
     : ax === 'y' ? [[ua, a0, ba], [ub, a0, bb], [ub, a1, bb], [ua, a1, ba], [ua, a0, ta], [ub, a0, tb], [ub, a1, tb], [ua, a1, ta]]
       : [[ua, ba, a0], [ub, bb, a0], [ub, tb, a0], [ua, ta, a0], [ua, ba, a1], [ub, bb, a1], [ub, tb, a1], [ua, ta, a1]]);
   function hexes(q) {
+    const H = baseHexes(q);
+    if (!rotated(q)) return H;
+    const cen = [q.x + q.w / 2, q.y + q.d / 2, q.z + q.h / 2];
+    return H.map((hx) => hx.map((p) => rotAbout(q.rm, cen, p)));
+  }
+  function baseHexes(q) {
     const y0 = q.y, y1 = q.y + q.d;
     if (q.s === 'rnd') { // 둥근 면을 띠로 나눠 밀어냄 (구석 차례는 상자와 같게: 아래 넷(낮은 z) → 위 넷)
       const [ku, kv] = RND_AX[q.ax] || RND_AX.z, ka = 3 - ku - kv, a0 = [q.x, q.y, q.z][ka], a1 = a0 + [q.w, q.d, q.h][ka];
@@ -216,7 +416,7 @@
       }
       return out;
     }
-    return [corners(q)];
+    return [rotated(q) ? rawCorners(q) : corners(q)];
   }
 
   /* ── 종류별 만들기: p(값) → { parts, hw: [{ n, q }], info: [[이름, 값, 덧말]] } ── */
@@ -883,24 +1083,31 @@
     // 기울임: 가운데를 지나는 축(ra)으로 rd도 (−180 < rd ≤ 180). 기울인 판은 문·서랍으로 움직이지 않음
     let rd = PLANE[q.ra] && Number.isFinite(+q.rd) ? ((((+q.rd + 180) % 360) + 360) % 360) - 180 : 0;
     if (rd === -180) rd = 180;
-    const rot = q.s !== 'rnd' && q.s !== 'poly' && q.s !== 'arc' && Math.abs(rd) > 0.05 ? { ra: q.ra, rd: Math.round(rd * 10) / 10 } : {};
-    const mv = !isBar && !rot.ra && MOVES.includes(q.mv) ? { mv: q.mv, ...(FACES.includes(q.mo) ? { mo: q.mo } : {}), ...(Number.isFinite(+q.mx) && +q.mx > 0 ? { mx: Math.min(900, r1(+q.mx)) } : {}) } : {};
+    // 두 방향 이상으로 돌린 것: 회전 행렬 rm (있으면 ra·rd보다 먼저). 돌지 않은 행렬은 버림
+    const rmv = Array.isArray(q.rm) && q.rm.length === 9 ? q.rm.map((v) => Math.round(+v * 1e6) / 1e6) : null;
+    const rmx = rmv && isRot(rmv) && asSingle(rmv) !== null ? { rm: rmv } : {};
+    const rot = !rmx.rm && q.s !== 'rnd' && q.s !== 'poly' && q.s !== 'arc' && Math.abs(rd) > 0.05 ? { ra: q.ra, rd: Math.round(rd * 10) / 10 } : {};
+    const mv = !isBar && !rot.ra && !rmx.rm && MOVES.includes(q.mv) ? { mv: q.mv, ...(FACES.includes(q.mo) ? { mo: q.mo } : {}), ...(Number.isFinite(+q.mx) && +q.mx > 0 ? { mx: Math.min(900, r1(+q.mx)) } : {}) } : {};
     const more = keep ? { ...(q.mn ? { mn: String(q.mn).slice(0, 40) } : {}), ...(q.gl ? { gl: true } : {}), ...(q.metal ? { metal: true } : {}) } : {};
     const eb = Number.isFinite(+q.eb) && +q.eb > 0 ? { eb: r1(+q.eb) } : {};
     if (q.s === 'rnd') { // 둥근 부재 (원·타원·모서리 R)
       const ax = ['x', 'y', 'z'].includes(q.ax) ? q.ax : 'z', r = Math.max(0, Math.min(5000, f(q.r)));
       // 각재·파이프의 길이는 둥근 면과 상관없이 가장 긴 쪽 (부재표의 절단 길이)
-      return { id, s: 'rnd', n, m, role: keep || (isBar ? 'bar' : 'panel'), ...(isBar ? { axis: w >= d && w >= h ? 'x' : d >= h ? 'y' : 'z' } : {}), x: f(q.x), y: f(q.y), z: f(q.z), w, d, h, ax, r, ...(q.full ? { full: true } : {}), ...col, ...eb, user: true };
+      return { id, s: 'rnd', n, m, role: keep || (isBar ? 'bar' : 'panel'), ...(isBar ? { axis: w >= d && w >= h ? 'x' : d >= h ? 'y' : 'z' } : {}), x: f(q.x), y: f(q.y), z: f(q.z), w, d, h, ax, r, ...(q.full ? { full: true } : {}), ...col, ...eb, ...rmx, user: true };
     }
     if ((q.s === 'poly' || q.s === 'arc') && Array.isArray(q.pts)) { // 곡선 부재 (‘부재로 풀기’한 아치 벽 따위)
       const pts = q.pts.slice(0, 400).filter((p) => Array.isArray(p) && Number.isFinite(+p[0]) && Number.isFinite(+p[1])).map((p) => [f(p[0]), f(p[1])]);
       if (pts.length < (q.s === 'poly' ? 3 : 2)) return null;
       const S = SHEETS.find((s) => s.id === q.m) ? q.m : 'ply9', ax = q.ax === 'x' || q.ax === 'z' ? q.ax : 'y';
       const [ku, kv, ka] = planeOf({ ax }), lo = [f(q.x), f(q.y), f(q.z)], th = [w, d, h][ka], abs = pts.map(([u, v]) => [lo[ku] + u, lo[kv] + v]);
-      const P = q.s === 'poly' ? polyOn(ax, n, S, abs, lo[ka], th) : arcOn(ax, n, S, abs, lo[ka], th, Math.max(1, Math.min(100, f(q.t) || 5)));
-      return { ...P, id, ...(keep === 'fix' ? { role: 'fix', m: 'fix' } : {}), ...col, ...(ax === 'y' && !keep ? mv : {}), ...(q.pg ? { pg: true } : {}), ...nt, ...eb, user: true };
+      // 둥근 모서리(rv)·휜 변(bw): 점 수와 같은 길이일 때만
+      const arr = (a, lo2, hi2) => (Array.isArray(a) && a.length === pts.length ? a.map((v) => Math.max(lo2, Math.min(hi2, Number.isFinite(+v) ? r1(+v) : 0))) : null);
+      const rv = q.s === 'poly' ? arr(q.rv, 0, 5000) : null, bw = q.s === 'poly' ? arr(q.bw, -5000, 5000) : null;
+      const cv = { ...(rv && rv.some((r) => r > 0) ? { rv } : {}), ...(bw && bw.some((b) => Math.abs(b) > 0.05) ? { bw } : {}) };
+      const P = q.s === 'poly' ? polyOn(ax, n, S, abs, lo[ka], th, cv) : arcOn(ax, n, S, abs, lo[ka], th, Math.max(1, Math.min(100, f(q.t) || 5)));
+      return { ...P, id, ...(keep === 'fix' ? { role: 'fix', m: 'fix' } : {}), ...col, ...(ax === 'y' && !keep && !rmx.rm ? mv : {}), ...(q.pg ? { pg: true } : {}), ...nt, ...eb, ...rmx, user: true };
     }
-    return { id, s: 'box', n, m, role: keep || (isBar ? 'bar' : 'panel'), ...(isBar ? { axis: w >= d && w >= h ? 'x' : d >= h ? 'y' : 'z' } : {}), x: f(q.x), y: f(q.y), z: f(q.z), w, d, h, ...col, ...mv, ...rot, ...more, ...eb, ...nt, user: true };
+    return { id, s: 'box', n, m, role: keep || (isBar ? 'bar' : 'panel'), ...(isBar ? { axis: w >= d && w >= h ? 'x' : d >= h ? 'y' : 'z' } : {}), x: f(q.x), y: f(q.y), z: f(q.z), w, d, h, ...col, ...mv, ...rot, ...rmx, ...more, ...eb, ...nt, user: true };
   }
   const cache = new WeakMap(); // 설계물 → { key, out }
   /** 설계물의 부재 전체(값으로 만든 것 + 직접 넣은 것)와 크기. 돌려주는 값: { parts, hw, info, size: { w, d, h }, min: [x, y, z] } */
@@ -936,10 +1143,13 @@
     return out;
   }
   /** 부재 하나의 여덟 구석 (비스듬한 막대는 a→b를 따라 단면을 세움) */
+  /** 둘러싼 상자의 여덟 구석 (돌리기 전) */
+  const rawCorners = (q) => { const { x, y, z, w, d, h } = q; return [[x, y, z], [x + w, y, z], [x + w, y + d, z], [x, y + d, z], [x, y, z + h], [x + w, y, z + h], [x + w, y + d, z + h], [x, y + d, z + h]]; };
   function corners(q) {
     if (q.s !== 'bar') {
       const { x, y, z, w, d, h } = q;
-      const c = [[x, y, z], [x + w, y, z], [x + w, y + d, z], [x, y + d, z], [x, y, z + h], [x + w, y, z + h], [x + w, y + d, z + h], [x, y + d, z + h]];
+      const c = rawCorners(q);
+      if (rotated(q)) { const cen = [x + w / 2, y + d / 2, z + h / 2]; return c.map((p) => rotAbout(q.rm, cen, p)); } // 회전 행렬
       if (!tilted(q)) return c;
       // 기울인 상자: 가운데를 지나는 축(ra)으로 rd도 — 그 축을 마주 보는 그림(y 정면·z 평면·x 측면)에서 반시계가 +
       const [ku, kv] = PLANE[q.ra], t = (q.rd * Math.PI) / 180, ca = Math.cos(t), sa = Math.sin(t), cen = [x + w / 2, y + d / 2, z + h / 2];
@@ -1022,7 +1232,7 @@
   /** 부품 기호: 0 → A, 25 → Z, 26 → AA … */
   const tagName = (i) => { let t = '', n = i + 1; while (n > 0) { t = String.fromCharCode(65 + ((n - 1) % 26)) + t; n = Math.floor((n - 1) / 26); } return t; };
   /** 부재표 비고에 적을 글: 직접 적은 글(nt), 없으면 기울인 판의 각도 */
-  const noteOf = (q) => q.nt || (tilted(q) ? `기울여 붙임 ${r1(Math.abs(q.rd))}°` : '');
+  const noteOf = (q) => q.nt || (tilted(q) ? `기울여 붙임 ${r1(Math.abs(q.rd))}°` : rotated(q) ? '비스듬히 붙임 (두 방향으로 돌림)' : '');
   /** 재단표: 판재(자재·마감 색·크기별), 막대(자재·길이별), 상판, 전광판, 마감재, 철물, 엣지 길이, 무게 */
   function bom(el) {
     const B = build(el);
@@ -1035,7 +1245,7 @@
       if (q.eb > 0) edge += q.eb;
       if (q.role === 'panel') {
         // 곡선 판은 둘러싼 네모(윤곽을 따라 자름), 휨합판 띠는 곡선 길이 × 깊이
-        const cut = q.s === 'poly' ? (q.pg ? 'poly' : 'curve') : q.s === 'arc' ? 'bend' : q.s === 'rnd' ? (q.full ? 'round' : q.r >= 0.5 ? `r${q.r}` : '') : '';
+        const cut = q.s === 'poly' ? (q.pg && !curvy(q) ? 'poly' : 'curve') : q.s === 'arc' ? 'bend' : q.s === 'rnd' ? (q.full ? 'round' : q.r >= 0.5 ? `r${q.r}` : '') : '';
         const [ku, kv, ka] = planeOf(q), z3 = [q.w, q.d, q.h]; // 다각형·띠: 윤곽이 놓인 면의 두 치수와 미는 치수
         const S = sheet(q.m), dims = cut === 'curve' || cut === 'poly' ? [Math.max(z3[ku], z3[kv]), Math.min(z3[ku], z3[kv]), z3[ka]] : cut === 'bend' ? [r1(arcLen(q)), z3[ka], q.t] : [q.w, q.d, q.h].sort((a, b) => b - a);
         const fin = q.fin || '', nt = noteOf(q), key = `${S.id}|${fin}|${dims[0]}|${dims[1]}|${q.n}|${cut}|${nt}`;
@@ -1235,6 +1445,7 @@
     FINISHES, finish, paint, hingesFor, slideFor, addHw, doorPart, drawerParts, handles, withHandles, HANDLES, MOVES, moveOf, LITE, ledParts, poly, arcPart, bandOf, outline2, arcLen, polyStrips, hexes, num, int, r1,
     RND_AX, rndOutline, rndPoint, cutNote, sceneMap,
     PLANE, planeOf, planePt, polyOn, arcOn, spanOf, polyArea, tilted, taperOf, noteOf, panelNote, barNote, norm2, fitBar, legBar, TABLE_TOPS, TABLE_LEGS, tagName,
+    curvy, bulgePts, filletPts, expandOutline, VIEW_AX, planeRot, mul3, apply3, rotAbout, isRot, asSingle, rotated, turned, rotOf, rotateBy, flipBy, solidFaces, rawCorners, signedPerm, axisTurn,
     /** 도면의 설계물들 (만든 차례) */
     all: () => (App.doc ? [...App.doc.all()].filter((e) => e.type === 'design') : []),
     /** 지금 보고 있는 설계물 */

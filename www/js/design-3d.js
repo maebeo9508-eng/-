@@ -271,7 +271,7 @@
     if (q.s === 'bar') {
       const len = D().lenOf(q) || 1, u = q.b.map((v, i) => (v - q.a[i]) / len);
       [['a', q.a, u.map((v) => -v)], ['b', q.b, u]].forEach(([end, p, n]) => { const h = standOff({ kind: 'end', end }, p, n, Bs); if (h) out.push(h); });
-    } else if (q.s !== 'poly' && q.s !== 'arc' && !D().tilted(q)) { // 곡선·다각형·기울인 판은 면 손잡이 없이 (옮기기와 ↕만)
+    } else if (q.s !== 'poly' && q.s !== 'arc' && !D().turned(q)) { // 곡선·다각형·돌린 판은 면 손잡이 없이 (옮기기·↕·돌리기만)
       const sz = [q.w, q.d, q.h], cen = lo.map((v, k) => (v + hi[k]) / 2);
       const M = D().SHEETS.find((x) => x.id === q.m), minK = sz.indexOf(Math.min(...sz));
       for (let k = 0; k < 3; k++) {
@@ -289,6 +289,8 @@
     const topC = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, hi[2]], s = project(st.map(topC), Bs);
     const up = out.some((h) => h.kind === 'face' && h.k === 2 && h.sg > 0) ? offPx() + 32 : 36;
     if (s && screenDir(topC, [0, 0, 1])) out.push({ kind: 'lift', p: topC, n: [0, 0, 1], x: s.x, y: s.y - up, ax: s.x, ay: s.y });
+    // 돌리기(↻, 위에서 본 방향으로): ↕ 오른쪽 — 위에서 내려다볼 때도 (↕가 빠지면 그 자리에)
+    if (s) { const lift = out.find((h) => h.kind === 'lift'), gap = touch() ? 40 : 30; out.push({ kind: 'turn', p: topC, n: [0, 0, 1], x: (lift ? lift.x : s.x) + gap, y: lift ? lift.y : s.y - up, ax: s.x, ay: s.y }); }
     return out;
   }
   /** 값으로 만든 설계의 전체 크기: 축마다 보이는 쪽 면 가운데 (그 값이 실제 전체 크기와 같은 것만) */
@@ -334,6 +336,14 @@
       ctx.stroke();
     };
     hs.forEach((h) => {
+      if (h.kind === 'turn') { // ↻: 주황 점에 휜 화살 (옆으로 끌면 위에서 본 방향으로 돎)
+        ctx.beginPath(); ctx.arc(h.x, h.y, R + 1, 0, Math.PI * 2); ctx.fillStyle = '#e8590c'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#ffffff'; ctx.stroke();
+        const rr = R * 0.5, a1 = Math.PI * 0.35, ex = h.x + rr * Math.cos(a1), ey = h.y + rr * Math.sin(a1);
+        ctx.lineWidth = 1.8; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.arc(h.x, h.y, rr, -Math.PI * 0.95, a1); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(ex - R * 0.34, ey - R * 0.02); ctx.lineTo(ex, ey); ctx.lineTo(ex + R * 0.12, ey - R * 0.36); ctx.stroke();
+        return;
+      }
       if (h.kind === 'lift') { // ↕: 가는 이음선 끝에 청록 점
         ctx.strokeStyle = TEAL; ctx.lineWidth = 1.5; ctx.setLineDash([3, 3]);
         ctx.beginPath(); ctx.moveTo(h.ax, h.ay); ctx.lineTo(h.x, h.y + R); ctx.stroke(); ctx.setLineDash([]);
@@ -443,6 +453,7 @@
     const hs = handles(), R = onSel ? (touch() ? 15 : 10) : touch() ? 26 : 13;
     let best = null, bd = R;
     hs.forEach((h) => { const d = Math.hypot(h.x - p.x, h.y - p.y); if (d < bd) { bd = d; best = h; } });
+    if (best && best.kind === 'turn') { const q = (el.parts || []).find((x) => x.id === id); if (q) st.drag = { kind: 'turn', h: best, el, q: clone(q), started: false }; return; } // 돌리기: 옆으로 끈 만큼
     if (best) {
       const v = screenDir(best.p, best.n);
       if (!v) return;
@@ -533,7 +544,19 @@
   const moved = (q, sh) => (q.s === 'bar' ? { a: q.a.map((v, i) => r1(v + sh[i])), b: q.b.map((v, i) => r1(v + sh[i])) } : { x: r1(q.x + sh[0]), y: r1(q.y + sh[1]), z: r1(q.z + sh[2]) });
   const setPart = (el, id, next) => App.doc.update(el.id, { parts: (el.parts || []).map((x) => (x.id === id ? { ...x, ...next } : x)) });
   /** 손잡이 끌기: 면(막대는 끝)을 축을 따라 · ↕ 위아래로 · 전체 크기 */
+  /** 각도 붙임 (그림과 같게): Alt면 1°씩, 아니면 5°씩 — 15°의 배수엔 2.5°, 90°의 배수엔 4° 안이면 붙음 */
+  const snapDeg = (v, free) => { if (free) return Math.round(v); const r90 = Math.round(v / 90) * 90; if (Math.abs(v - r90) < 4) return r90; const r15 = Math.round(v / 15) * 15; return Math.abs(v - r15) < 2.5 ? r15 : Math.round(v / 5) * 5; };
   function dragHandle(g, p, free) {
+    if (g.kind === 'turn') { // 위에서 본 방향으로 돌리기: 오른쪽으로 끌면 시계 방향 (1°에 2px)
+      const el = D().current();
+      if (!el) return;
+      if (!g.started) { g.started = true; App.doc.begin('부재 돌리기'); }
+      const deg = snapDeg(-(p.x - st.press.x) / 2, free), next = D().rotateBy(g.q, 'z', deg);
+      App.doc.update(el.id, { parts: (el.parts || []).map((x) => (x.id === g.q.id ? { ...g.q, ...next } : x)) });
+      st.label = { text: deg ? `위에서 보고 ${deg > 0 ? '+' : ''}${deg}° 돌림` : '그대로', x: p.x, y: p.y };
+      busy(); draw();
+      return;
+    }
     const press = st.press, dx = p.x - press.x, dy = p.y - press.y, v = g.v, vv = v.x * v.x + v.y * v.y;
     const amt = (dx * v.x + dy * v.y) / vv; // 손잡이 방향으로 움직인 mm
     const el = D().current();
@@ -609,6 +632,7 @@
     const el = D().current(), h = g.h;
     if (!el) return;
     if (h.kind === 'size') { const B = D().build(el); UI().editDim({ key: 'param', k: h.key, v: [B.size.w, B.size.d, B.size.h][h.k] }); return; }
+    if (h.kind === 'turn') { await UI().tiltPart('iso'); draw(); return; } // 돌리기 점을 누름: 돌리기 창 (위에서 보고)
     const q = g.q, id = q.id;
     if (h.kind === 'lift') {
       const { lo } = extent(q), v = await UI().askNumber('바닥에서 높이', lo[2], '부재의 아래쪽이 바닥에서 떨어진 높이입니다. 1200-36 처럼 셈도 됩니다.');

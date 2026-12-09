@@ -29,6 +29,8 @@
         else if (ctrl || e.altKey || e.repeat) return;
         else if (/^Digit[1-6]$/.test(e.code)) App.designUI.setView(['front', 'top', 'side', 'iso', 'all', 'asm'][+e.code.slice(5) - 1]); // 1 정면 · 2 평면 · 3 측면 · 4 입체 · 5 전체 · 6 조립
         else if (e.key === 'Escape') { if (!App.tools.escape() && App.tools.id !== 'dselect') App.ui.setTool('dselect'); }
+        else if (e.key === 'Enter' && App.tools.id === 'dpen') { e.preventDefault(); App.tools.finish(); } // 자유 모양: 닫아서 판으로
+        else if ((e.key === 'Delete' || e.key === 'Backspace') && App.tools.id === 'dpen') { e.preventDefault(); if (App.tools.current && App.tools.current.undo) App.tools.current.undo(); } // 자유 모양: 마지막 점 지우기
         else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); App.designUI.deletePart(); }
         else if (/^Key[A-Z]$/.test(e.code)) { const t = App.ui.TOOLS.find((x) => x.key === e.code.slice(3) && App.modes.tools().includes(x.id)); if (t) App.ui.pickTool(t.id); }
         return;

@@ -21,7 +21,7 @@
     {
       id: 'design', label: '설계', icon: 'design',
       title: '설계 도면', desc: '아트월·가구·각파이프 틀·전광판을 치수로 만들고 설계도면·부재표를 뽑기',
-      tools: ['dselect', '|', 'dbox', 'dbar', 'dled'],
+      tools: ['dselect', '|', 'dbox', 'dbar', 'dpen', 'dled'],
     },
   ];
   const byId = (id) => LIST.find((m) => m.id === id) || LIST[0];

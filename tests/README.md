@@ -5,7 +5,7 @@
 ## 단위 시험 (Node만 있으면 됨)
 
 ```bash
-for t in unit_golden unit_engine unit_art unit_shape unit_asm unit_more; do node tests/$t.js | tail -1; done
+for t in unit_golden unit_engine unit_art unit_shape unit_asm unit_more unit_free; do node tests/$t.js | tail -1; done
 ```
 
 | 파일 | 보는 것 |
@@ -16,6 +16,7 @@ for t in unit_golden unit_engine unit_art unit_shape unit_asm unit_more; do node
 | `unit_shape.js` | 나무 책장·벌집 선반·사다리 선반·의자, 테이블 상판·다리 모양, 둥근 카운터 |
 | `unit_asm.js` | 부품 기호(부재표 줄마다 A, B, C…)·조립도 배치, 서랍·아래 선반 테이블, 판재 의자, 아트월의 꺾인 경계와 구역·개구부 표시 |
 | `unit_more.js` | 아트월의 띄운 하부장·벽난로 자리·구역 경계 세로 조명, 틀만 보기(틀 도면), 아치 책장·계단형 책장·A자 선반·ㄱ자 책상 |
+| `unit_free.js` | 어느 방향으로든 돌리기(회전 행렬 rm, 90°씩은 축 바꾸기), 뒤집기, 다각형의 둥근 꼭짓점(rv)·휜 변(bw)과 둘러싼 크기, 저장 정리·부재표 |
 
 `lib/harness.js`가 `www/js`의 설계 모듈을 브라우저 없이 불러옵니다.
 
@@ -23,6 +24,7 @@ for t in unit_golden unit_engine unit_art unit_shape unit_asm unit_more; do node
 
 ```bash
 (cd www && python3 -m http.server 8765 --bind 127.0.0.1 &)
+node tests/check84.js        # 3.13: 화살표·돌리기 점·어느 방향으로든 돌리기·3D 돌리기·모양 그리기·꼭짓점 R·곡선 변·모양 21가지 (PC + 휴대폰)
 node tests/check83.js        # 3.12: 하부장·벽난로·세로 조명, 틀 도면, 아치 책장·계단형 책장·A자 선반·ㄱ자 책상 (PC + 휴대폰)
 node tests/check82.js        # 3.11: 아트월을 화면에서 바로·조립도·서랍 테이블·판재 의자 (PC + 휴대폰)
 node tests/check81.js        # 3.10: 아트월·모양 가구·기울이기·모양·테이퍼 (PC + 휴대폰)

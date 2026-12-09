@@ -55,6 +55,12 @@
       c.globalAlpha = 0.22; path(c, [4, 17.5, 16.5, 5, 20, 8.5, 7.5, 21]); c.fill(); c.globalAlpha = 1;
       stroke(c, [16.5, 5, 18.5, 3.5, 21.5, 6.5, 20, 8.5], 1.4);
     },
+    // 모양: 점을 이은 다각형 (꼭짓점 셋은 점)
+    dpen(c) {
+      c.globalAlpha = 0.2; path(c, [4, 18, 7, 6, 15, 4, 20, 12, 13, 20]); c.fill(); c.globalAlpha = 1;
+      c.lineWidth = 1.7; path(c, [4, 18, 7, 6, 15, 4, 20, 12, 13, 20]); c.stroke();
+      [[7, 6], [20, 12], [4, 18]].forEach(([x, y]) => { c.beginPath(); c.arc(x, y, 2.2, 0, Math.PI * 2); c.fill(); });
+    },
     // LED: 빛나는 줄
     dled(c) {
       c.lineWidth = 2.6; stroke(c, [4, 17, 20, 7], 2.6);
