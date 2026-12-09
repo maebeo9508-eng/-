@@ -292,7 +292,7 @@
     return `<div class="field${wide ? ' field-wide' : ''}"><label class="field-label">${esc(f.label)}</label><div class="${isSelect ? 'field-row' : 'field-box'}">${isSelect ? control.replace('<select ', '<select class="field-select" ') : control}</div></div>`;
   }
   /** 목록 칸 (붙박이장의 칸, 주방의 모듈): 줄마다 종류·폭(·위쪽), 차례 바꾸기·지우기 */
-  function listHtml(el, f) {
+  function listHtml(el, f, inSec = false) {
     const list = Array.isArray(el.p[f.k]) ? el.p[f.k] : [];
     const tall = new Set(f.tall || []);
     // 한 칸 = 두 줄: (종류 · 폭) / (위에 올리는 것 · 차례 바꾸기·지우기) — 좁은 속성 칸에서도 종류 이름이 다 보이게
@@ -319,7 +319,7 @@
       </div>`;
     const total = list.reduce((t, it) => t + (Number(it.w) || 0), 0);
     return `<div class="ds-list" data-list="${f.k}">
-        <div class="field-group-label">${esc(f.label)} <small>${esc(f.hint || '')}${f.sum === false ? '' : ` · 폭 합 ${fmt(total)} mm`}</small></div>
+        ${inSec ? (f.hint ? `<p class="props-meta ds-li-hint">${esc(f.hint)}</p>` : '') : `<div class="field-group-label">${esc(f.label)} <small>${esc(f.hint || '')}${f.sum === false ? '' : ` · 폭 합 ${fmt(total)} mm`}</small></div>`}
         ${list.map(row).join('')}
         <button type="button" class="btn ds-li-add" data-act="ds-li-add">＋ ${esc(f.addLabel || (f.k === 'cols' ? '칸' : '모듈'))} 추가</button>
         ${f.note ? `<p class="props-meta ds-li-note">${esc(f.note)}</p>` : ''}
@@ -352,49 +352,164 @@
     const rows = [['전체 크기', `${fmt(B.size.w)} × ${fmt(B.size.d)} × ${fmt(B.size.h)} mm`, '폭 × 깊이 × 높이'], ...(B.info || [])];
     return `<div class="stats">${rows.map(([a, b, c]) => `<div class="stat"><span class="stat-label">${esc(a)}</span><span class="stat-value">${esc(b)}</span>${c ? `<small>${esc(c)}</small>` : ''}</div>`).join('')}</div>`;
   }
+  /* ── 속성 칸 (3.14): 비슷한 것끼리 묶어 서랍처럼 열고 닫음 (연 서랍은 이 기기에 기억).
+     부재를 고르면 속성 칸이 그 부재의 ‘편집’ 칸으로 바뀜 (‹ 설계 전체로 돌아감) ── */
+  const SIZE_KEYS = new Set(['W', 'H', 'D', 'T', 'W2', 'D2', 'SH', 'BH', 'HT', 'wallH', 'wallD']);
+  const MAT_SEL = new Set(['mat', 'back', 'cover', 'top', 'topc', 'leg', 'post', 'board', 'pipe', 'frame', 'shelfMat', 'side', 'rail', 'handle']);
+  const COUNT_UNIT = /^(장|개|짝|단|칸|줄)$/;
+  const GROUPS = [['build', '모양·구성'], ['mat', '재료·색'], ['detail', '세부 치수'], ['led', 'LED 조명']];
+  /** 칸이 들어갈 묶음: 종류 정의에 g가 있으면 그것, 없으면 키·종류로 (크기 · 모양·구성 · 재료·색 · 세부 치수 · LED) */
+  function groupOf(f) {
+    if (f.g) return f.g;
+    if (/^led/.test(f.k) || /LED/.test(f.label)) return 'led';
+    if (f.type === 'sheet' || f.type === 'bar' || f.type === 'finish' || (f.type === 'select' && MAT_SEL.has(f.k))) return 'mat';
+    if (f.type === 'check' || f.type === 'select' || f.int || COUNT_UNIT.test(f.unit || '')) return 'build';
+    if (SIZE_KEYS.has(f.k)) return 'size';
+    return 'detail';
+  }
+  const shortLabel = (t) => String(t).replace(/\s*\([^)]*\)\s*$/, '').replace(/\s*—.*$/, '');
+  /** 서랍 머리에 보이는 지금 값 (짧게) */
+  function valText(el, f) {
+    const v = el.p ? el.p[f.k] : undefined;
+    if (f.type === 'check') return v ? shortLabel(f.label) : '';
+    if (f.type === 'sheet') { const x = v && v !== 'none' ? D().SHEETS.find((y) => y.id === v) : null; return x ? x.name : ''; }
+    if (f.type === 'bar') { const x = D().BARS.find((y) => y.id === v); return x ? x.name : ''; }
+    if (f.type === 'finish') { const x = v == null ? null : D().FINISHES.find((y) => y.id === v); return x && !/그대로/.test(x.name) ? x.name : ''; }
+    if (f.type === 'select') { const o = (f.options || []).find(([val]) => String(val) === String(v)); return o && !/^없음/.test(String(o[1])) ? shortLabel(o[1]) : ''; }
+    if (v == null || v === '') return '';
+    return `${shortLabel(f.label)} ${fmt(v)}${f.unit && f.unit !== 'mm' ? f.unit : ''}`;
+  }
+  const joinSum = (arr) => { const a = arr.filter(Boolean); return a.length > 3 ? `${a.slice(0, 3).join(' · ')} …` : a.join(' · '); };
+  const listSum = (el, f) => { const list = Array.isArray(el.p[f.k]) ? el.p[f.k] : []; return `${list.length}개${f.sum === false ? '' : ` · 폭 합 ${fmt(list.reduce((t, it) => t + (Number(it.w) || 0), 0))} mm`}`; };
+  const SEC_KEY = 'hjdm.dsSec';
+  function secMap() { try { const m = JSON.parse(localStorage.getItem(SEC_KEY) || '{}'); return m && typeof m === 'object' && !Array.isArray(m) ? m : {}; } catch (_) { return {}; } }
+  function secSave(id, open) { const m = secMap(); if (m[id] === open) return; m[id] = open; try { localStorage.setItem(SEC_KEY, JSON.stringify(m)); } catch (_) { /* 이 기기에 못 남겨도 그대로 */ } }
+  /** 서랍 하나: 머리(이름 + 지금 값)를 누르면 열리고 닫힘 */
+  function secHtml(id, title, sum, body, def = false) {
+    const m = secMap(), open = id in m ? !!m[id] : def;
+    return `<details class="ds-sec" data-sec="${esc(id)}"${open ? ' open' : ''}><summary class="ds-sec-head"><span class="ds-sec-t">${esc(title)}</span><small class="ds-sec-sum" data-sum="${esc(id)}">${esc(sum)}</small></summary><div class="ds-sec-body">${body}</div></details>`;
+  }
+  /** 칸 묶음 그리기: 값 칸은 두 줄 격자, 켜고 끄는 칸은 그 아래 */
+  const gridOf = (el, fs) => { const g = fs.filter((f) => f.type !== 'check'), c = fs.filter((f) => f.type === 'check'); return `${g.length ? `<div class="field-grid ds-fields">${g.map((f) => fieldHtml(el, f)).join('')}</div>` : ''}${c.map((f) => fieldHtml(el, f)).join('')}`; };
+  /** 설계 전체 쪽 서랍들의 머리 값 */
+  function designSums(el) {
+    const F = fieldsOf(el), out = {};
+    GROUPS.forEach(([g]) => { out[g] = joinSum(F.filter((f) => f.type !== 'list' && groupOf(f) === g).map((f) => valText(el, f))) || (g === 'led' ? '없음' : '기본'); }); // 비어 있으면 닫힌 머리가 허전하지 않게
+    if (el.kind !== 'model') {
+      const B = D().build(el);
+      out.size = `${fmt(B.size.w)} × ${fmt(B.size.d)} × ${fmt(B.size.h)} mm`;
+      out.info = (B.info || []).slice(0, 2).map(([a, b]) => `${a} ${b}`).join(' · ');
+    }
+    F.filter((f) => f.type === 'list').forEach((f) => { out[`list-${f.k}`] = listSum(el, f); });
+    return out;
+  }
+
+  /* 고른 부재의 편집 칸 */
+  const MV = [['', '움직이지 않음'], ['dl', '문 — 왼쪽 경첩'], ['dr', '문 — 오른쪽 경첩'], ['df', '서랍 앞판 (앞으로 나옴)'], ['dw', '서랍 통 (앞판과 함께)']];
+  function partSize(q) {
+    const tilt = D().tilted(q), big = () => `${[q.w, q.d, q.h].sort((a, b) => b - a).map(fmt).join(' × ')} mm`;
+    if (D().rotated(q)) return `${big()} · 두 방향으로 돌림`;
+    if (tilt) return `${big()} · ${fmt(Math.abs(q.rd))}° 기울임`;
+    if (q.s === 'rnd') return `${big()} · ${q.full ? '원·타원' : `모서리 R${fmt(q.r)}`}`;
+    if (q.s === 'arc') return `곡선 길이 ${fmt(D().arcLen(q))} × ${fmt(q.d)} × ${fmt(q.t)} mm (휘어 붙임)`;
+    if (q.s === 'poly') return `${fmt(q.w)} × ${fmt(q.h)} × ${fmt(q.d)} mm (곡선 윤곽)`;
+    if (q.s === 'bar') return `길이 ${fmt(D().lenOf(q))} mm (비스듬히)`;
+    if (q.role === 'bar') return `길이 ${fmt(D().lenOf(q))} mm`;
+    return big();
+  }
+  /** 값으로 만든 부재를 눌렀을 때 그 부재에 해당하는 설계 값 (문짝 → 문짝 수·색·손잡이, 선반 → 선반 수·판 …) */
+  const REL = [
+    [/문|도어/, ['doors', 'doorc', 'doorU', 'leaf', 'handle']],
+    [/서랍/, ['drawers', 'drawerH', 'doorc', 'handle']],
+    [/선반|단$/, ['shelves', 'levels', 'board', 'shelfMat', 'low', 'shelfZ', 'shelf2', 'ledShelf']],
+    [/칸막이/, ['dividers']],
+    [/뒤판/, ['back']],
+    [/걸레받이/, ['plinth', 'base']],
+    [/상판/, ['top', 'topc', 'topT', 'topD', 'shape', 'rr', 'inset']],
+    [/다리|가로대|발/, ['leg', 'legs', 'legsN', 'inset', 'splay', 'taper', 'lw', 'apron', 'stretcher']],
+    [/몰딩/, ['mold', 'mw', 'crown', 'trim']],
+    [/파이프|세로대|받침|버팀|기둥/, ['pipe', 'post', 'vmax', 'hmax', 'feet', 'footL', 'toe', 'support', 'cw']],
+    [/샛기둥|깔도리|헤더|크리플|스터드|연결대|틀/, ['frame', 'pitch', 'hmax']],
+    [/바탕판|겉판|벽면/, ['cover', 'sides', 'fin']],
+    [/옆판|천판|지판|몸통|막음판|보강/, ['W', 'H', 'D', 'mat', 'body']],
+    [/캐비닛|화면|LED 캐/, ['cab', 'cols', 'rows', 'pitch', 'bottom']],
+    [/좌판/, ['top', 'W', 'D', 'SH']], [/등받이/, ['BH', 'tilt']], [/카운터/, ['counter', 'ch', 'cd']], [/보\b|보 /, ['bh']],
+  ];
+  function relFields(el, q) {
+    const F = fieldsOf(el).filter((f) => f.type !== 'list'), keys = new Set(), name = String(q.n || '');
+    REL.forEach(([re, ks]) => { if (re.test(name)) ks.forEach((k) => keys.add(k)); });
+    if (q.door) ['doors', 'doorc', 'doorU', 'leaf', 'handle'].forEach((k) => keys.add(k));
+    if (q.front) ['drawers', 'drawerH', 'doorc', 'handle'].forEach((k) => keys.add(k));
+    if (q.role === 'lite') F.filter((f) => groupOf(f) === 'led').forEach((f) => keys.add(f.k));
+    F.forEach((f) => { if ((f.type === 'sheet' || f.type === 'bar' || f.type === 'select') && el.p && el.p[f.k] != null && el.p[f.k] === q.m) keys.add(f.k); }); // 이 부재의 자재를 정하는 칸
+    const out = F.filter((f) => keys.has(f.k));
+    return out.length ? out : F.filter((f) => groupOf(f) === 'size');
+  }
   function partHtml(el) {
     if (!sel || el.kind === 'model') return '';
     const q = D().build(el).parts.find((x) => x.id === sel);
     if (!q) return '';
     const M = D().mat(q.m) || {};
-    const user = !!q.user;
-    const f = (k, label, v) => `<div class="field"><label class="field-label">${label}</label><div class="field-box"><input type="text" inputmode="decimal" data-part="${k}" value="${fmt(v).replace(/,/g, '')}" autocomplete="off" aria-label="${label} (mm)"></div></div>`; // 칸이 좁아 단위(mm)는 묶음 이름에
-    const mats = `<select data-part="m">${q.s === 'bar' ? '' : D().SHEETS.map((s) => `<option value="${s.id}" ${s.id === q.m ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}${(q.s === 'poly' || q.s === 'arc') ? '' : D().BARS.map((b) => `<option value="${b.id}" ${b.id === q.m ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select>`;
-    const curved = q.s === 'poly' || q.s === 'arc', tilt = D().tilted(q), turned = D().turned(q);
-    const sizeText = D().rotated(q) ? `${[q.w, q.d, q.h].sort((a, b) => b - a).map(fmt).join(' × ')} mm · 두 방향으로 돌림` : tilt ? `${[q.w, q.d, q.h].sort((a, b) => b - a).map(fmt).join(' × ')} mm · ${fmt(Math.abs(q.rd))}° 기울임` : q.s === 'rnd' ? `${[q.w, q.d, q.h].sort((a, b) => b - a).map(fmt).join(' × ')} mm · ${q.full ? '원·타원' : `모서리 R${fmt(q.r)}`}` : q.s === 'arc' ? `곡선 길이 ${fmt(D().arcLen(q))} × ${fmt(q.d)} × ${fmt(q.t)} mm (휘어 붙임)` : q.s === 'poly' ? `${fmt(q.w)} × ${fmt(q.h)} × ${fmt(q.d)} mm (곡선 윤곽)` : q.s === 'bar' ? `길이 ${fmt(D().lenOf(q))} mm (비스듬히)` : q.role === 'bar' ? `길이 ${fmt(D().lenOf(q))} mm` : `${[q.w, q.d, q.h].sort((a, b) => b - a).map(fmt).join(' × ')} mm`;
-    if (!user) {
-      return `<div class="field-group-label">고른 부재</div>
-        <div class="stats"><div class="stat"><span class="stat-label">${esc(q.n)}</span><span class="stat-value">${esc(sizeText)}</span><small>${esc(M.name || '')} · 자리 X ${fmt(q.s === 'bar' ? q.a[0] : q.x)} · Y ${fmt(q.s === 'bar' ? q.a[1] : q.y)} · Z ${fmt(q.s === 'bar' ? q.a[2] : q.z)}</small></div></div>
-        <p class="props-meta">값으로 만든 부재입니다. 크기·자리는 위 값에서 바꾸세요. 하나씩 고치려면 ‘부재로 풀기’.</p>`;
+    const head = `<div class="ds-ph">
+        <button type="button" class="btn ds-back" data-act="ds-part-back" title="고르기 풀고 설계 전체 값으로 (Esc)"><span class="ds-back-i" aria-hidden="true">‹</span>설계 전체</button>
+        <div class="ds-ph-t"><span class="ds-ph-k">${q.user ? '부재 편집' : '고른 부재'}</span><b>${esc(q.n || '부재')}</b><small>${esc(partSize(q))}</small></div>
+      </div>`;
+    const where = `자리 X ${fmt(q.s === 'bar' ? q.a[0] : q.x)} · Y ${fmt(q.s === 'bar' ? q.a[1] : q.y)} · Z ${fmt(q.s === 'bar' ? q.a[2] : q.z)}`;
+    if (!q.user) { // 값으로 만든 부재: 그 부재에 해당하는 설계 값을 바로 고침
+      const rel = relFields(el, q);
+      return `${head}
+        ${secHtml('g-rel', '이 부재에 해당하는 값', joinSum(rel.map((f) => valText(el, f))), `${gridOf(el, rel)}<p class="props-meta">값으로 만든 부재라 바꾸면 설계 전체가 맞춰 바뀝니다.</p>`, true)}
+        ${secHtml('g-info', '부재 정보', M.name || '', `<div class="stats"><div class="stat"><span class="stat-label">${esc(q.n)}</span><span class="stat-value">${esc(partSize(q))}</span><small>${esc(M.name || '')} · ${esc(where)}</small></div></div>`)}
+        <div class="ds-part-foot"><button type="button" class="btn btn-primary" data-act="ds-explode" title="값으로 만든 부재를 하나씩 옮기고 고칠 수 있게 풉니다">부재로 풀어 하나씩 고치기</button></div>`;
     }
+    const f = (k, label, v) => `<div class="field"><label class="field-label">${label}</label><div class="field-box"><input type="text" inputmode="decimal" data-part="${k}" value="${fmt(v).replace(/,/g, '')}" autocomplete="off" aria-label="${label} (mm)"></div></div>`; // 칸이 좁아 단위(mm)는 서랍 이름에
+    const mats = `<select data-part="m">${q.s === 'bar' ? '' : D().SHEETS.map((x) => `<option value="${x.id}" ${x.id === q.m ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}${(q.s === 'poly' || q.s === 'arc') ? '' : D().BARS.map((b) => `<option value="${b.id}" ${b.id === q.m ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select>`;
+    const curved = q.s === 'poly' || q.s === 'arc', tilt = D().tilted(q), turned = D().turned(q), rot2 = D().rotated(q);
     const special = q.role === 'slab' || q.role === 'fix' || q.role === 'lite'; // 풀어 놓은 상판·기기·LED: 자재·색은 그대로 두고 자리만
     const panel = q.s !== 'bar' && q.role === 'panel';
     const fins = D().FINISHES, finNow = q.c ? (fins.find((x) => x.color && x.color.toLowerCase() === String(q.c).toLowerCase()) || { id: 'keep' }).id : 'none';
-    const MV = [['', '움직이지 않음'], ['dl', '문 — 왼쪽 경첩'], ['dr', '문 — 오른쪽 경첩'], ['df', '서랍 앞판 (앞으로 나옴)'], ['dw', '서랍 통 (앞판과 함께)']];
     const sel2 = (k, opts, now) => `<select class="field-select" data-part="${k}">${opts.map(([v, l]) => `<option value="${esc(v)}" ${v === now ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
-    return `<div class="field-group-label">고른 부재 <small>${esc(sizeText)}</small></div>
-      <div class="field"><label class="field-label">이름</label><div class="field-box"><input type="text" data-part="n" maxlength="30" value="${esc(q.n)}" autocomplete="off"></div></div>
-      ${special ? `<p class="props-meta">${q.role === 'slab' ? `상판 — ${esc(q.mn || '')}` : q.role === 'lite' ? `LED 라인 — ${esc(App.ledstrip.type(q.lt).name)} · ${esc(App.ledstrip.tempName(q.k))} (종류·색은 위 LED 칸에서 설계 전체로)` : '사 오는 기기·철물 (부재표에는 안 들어감)'}</p>` : `<div class="field"><label class="field-label">자재</label><div class="field-row">${mats.replace('<select ', '<select class="field-select" ')}</div></div>`}
-      ${panel ? `<div class="field-grid ds-fields">
-        <div class="field"><label class="field-label">마감 색</label><div class="field-row">${sel2('fin', [...fins.map((x) => [x.id, x.name]), ...(finNow === 'keep' ? [['keep', '지금 색 그대로']] : [])], finNow)}</div></div>
-        <div class="field"><label class="field-label">3D에서 움직임</label><div class="field-row">${sel2('mv', MV, q.mv || '')}</div></div>
-      </div>` : ''}
-      ${q.s === 'bar' ? `
-        <div class="field-group-label">시작 점 <small>mm</small></div><div class="field-grid ds-3">${f('a0', 'X', q.a[0])}${f('a1', 'Y (깊이)', q.a[1])}${f('a2', 'Z (높이)', q.a[2])}</div>
-        <div class="field-group-label">끝 점 <small>mm</small></div><div class="field-grid ds-3">${f('b0', 'X', q.b[0])}${f('b1', 'Y (깊이)', q.b[1])}${f('b2', 'Z (높이)', q.b[2])}</div>
-        ${q.role === 'bar' ? `<div class="field-grid ds-fields"><div class="field"><label class="field-label">끝 점 쪽 굵기 (%)</label><div class="field-box"><input type="text" inputmode="numeric" data-part="tp100" value="${Math.round((q.tp > 0 && q.tp < 1 ? q.tp : 1) * 100)}" autocomplete="off" aria-label="끝 점 쪽 굵기 (%) — 100이면 곧은 막대"></div></div></div>` : ''}` : `
-        <div class="field-group-label">자리 <small>왼쪽·앞·아래 구석, mm</small></div><div class="field-grid ds-3">${f('x', 'X', q.x)}${f('y', 'Y (깊이)', q.y)}${f('z', 'Z (높이)', q.z)}</div>
-        ${q.s === 'arc' ? '<p class="props-meta">휘어 붙이는 띠는 크기를 값으로 바꿀 수 없습니다. 자리만 옮기고, 모양은 원래 설계(되돌리기)에서 고치세요.</p>' : `<div class="field-group-label">크기 <small>mm${q.s === 'poly' && !D().rotated(q) ? ' · 둘러싼 네모 (윤곽이 그 비율로 늘어남)' : turned ? ' · 돌리기 전의 재단 치수' : ''}</small></div><div class="field-grid ds-3">${f('w', '폭 (X)', q.w)}${f('d', '깊이 (Y)', q.d)}${f('h', '높이 (Z)', q.h)}</div>`}
-        ${q.s === 'poly' && q.pts.length <= 24 && !D().rotated(q) ? `<p class="props-meta">꼭짓점 ${q.pts.length}개 — ${{ y: '정면도', z: '평면도', x: '측면도' }[q.ax || 'y']}에서 주황 점을 끌어 옮기고, 변 가운데의 작은 네모를 끌면 꼭짓점이 하나 생깁니다 (이웃 점에 겹치면 없어짐). 꼭짓점이나 변 가운데를 <b>누르면</b> 둥글게·곡선·지우기를 아래 막대에서 고릅니다.</p>` : ''}
-        ${D().rotated(q) ? '<div class="field-group-label">돌림 <small>두 방향 이상 · 가운데를 축으로</small></div><div class="btn-row"><button type="button" class="btn" data-act="ds-part-tilt" title="몇 도 더 돌릴지 · 뒤집기">더 돌리기</button><button type="button" class="btn" data-act="ds-part-flat" title="돌린 것을 없애고 반듯하게">곧게 되돌리기</button></div>' : ''}
-        ${tilt ? `<div class="field-group-label">기울기 <small>가운데를 축으로 · 반시계가 +</small></div><div class="field-grid ds-fields">
-          <div class="field"><label class="field-label">각도 (°)</label><div class="field-box"><input type="text" inputmode="decimal" data-part="rd" value="${esc(String(q.rd))}" autocomplete="off" aria-label="기울기 (도)"></div></div>
-          <div class="field"><label class="field-label">어디서 보고</label><div class="field-row">${sel2('ra', [['y', '정면에서'], ['z', '위에서'], ['x', '옆에서']], q.ra)}</div></div></div>` : ''}`}
-      ${q.s === 'bar' || curved || turned ? '' : `<div class="field-group-label">돌리기 <small>가운데는 그대로, 두 치수를 맞바꿈</small></div>
-      <div class="btn-row ds-rot"><button type="button" class="btn" data-act="ds-part-rot" data-ax="z" title="위에서 봐서 90° (폭 ↔ 깊이)">폭 ↔ 깊이</button><button type="button" class="btn" data-act="ds-part-rot" data-ax="x" title="세우기·눕히기 (깊이 ↔ 높이)">깊이 ↔ 높이</button><button type="button" class="btn" data-act="ds-part-rot" data-ax="y" title="세우기·눕히기 (폭 ↔ 높이)">폭 ↔ 높이</button></div>`}
-      <div class="field-group-label">모양 고치기</div>
-      <div class="btn-row ds-ops"><button type="button" class="btn" data-act="ds-part-cut" title="한 방향으로 여러 조각으로 (같은 크기로, 또는 길이를 정해서)">자르기</button><button type="button" class="btn" data-act="ds-part-bend" title="정한 자리에서 끝 쪽을 꺾어 ㄱ자로">꺾기</button>${q.s === 'bar' || q.s === 'arc' ? '' : '<button type="button" class="btn" data-act="ds-part-shape" title="둥글게(원·타원·모서리 R) · 사다리꼴·삼각형·육각형 같은 다각형 · 네모로 되돌리기">모양</button>'}<button type="button" class="btn" data-act="ds-part-tilt" title="몇 도 돌릴지 · 곧게 · 좌우/위아래 뒤집기 (재단 치수는 그대로)">돌리기</button>${q.role === 'bar' && q.s !== 'rnd' ? '<button type="button" class="btn" data-act="ds-part-taper" title="막대 한쪽 끝을 가늘게 (테이퍼 다리)">테이퍼</button>' : ''}</div>
-      <div class="btn-row"><button type="button" class="btn" data-act="ds-part-copy">부재 복제</button><button type="button" class="btn btn-danger" data-act="ds-part-del">부재 지우기</button></div>`;
+    const finName = finNow === 'none' ? '' : finNow === 'keep' ? '색 바꿈' : (fins.find((x) => x.id === finNow) || {}).name || '';
+    // 이름·자재
+    const base = `<div class="field"><label class="field-label">이름</label><div class="field-box"><input type="text" data-part="n" maxlength="30" value="${esc(q.n)}" autocomplete="off"></div></div>
+      ${special ? `<p class="props-meta">${q.role === 'slab' ? `상판 — ${esc(q.mn || '')}` : q.role === 'lite' ? `LED 라인 — ${esc(App.ledstrip.type(q.lt).name)} · ${esc(App.ledstrip.tempName(q.k))} (종류·색은 설계 전체의 LED 칸에서)` : '사 오는 기기·철물 (부재표에는 안 들어감)'}</p>` : `<div class="field"><label class="field-label">자재</label><div class="field-row">${mats.replace('<select ', '<select class="field-select" ')}</div></div>`}
+      ${panel ? `<div class="field"><label class="field-label">마감 색</label><div class="field-row">${sel2('fin', [...fins.map((x) => [x.id, x.name]), ...(finNow === 'keep' ? [['keep', '지금 색 그대로']] : [])], finNow)}</div></div>` : ''}`;
+    // 크기
+    const size = q.s === 'bar'
+      ? `<p class="props-meta">길이 ${esc(fmt(D().lenOf(q)))} mm — 시작·끝 점은 ‘자리’에서, 그림에서는 끝 점을 끌어 늘입니다.</p>${q.role === 'bar' ? `<div class="field-grid ds-fields"><div class="field"><label class="field-label">끝 점 쪽 굵기 (%)</label><div class="field-box"><input type="text" inputmode="numeric" data-part="tp100" value="${Math.round((q.tp > 0 && q.tp < 1 ? q.tp : 1) * 100)}" autocomplete="off" aria-label="끝 점 쪽 굵기 (%) — 100이면 곧은 막대"></div></div></div>` : ''}`
+      : q.s === 'arc' ? '<p class="props-meta">휘어 붙이는 띠는 크기를 값으로 바꿀 수 없습니다. 자리만 옮기고, 모양은 원래 설계(되돌리기)에서 고치세요.</p>'
+        : `<div class="field-grid ds-3">${f('w', '폭 (X)', q.w)}${f('d', '깊이 (Y)', q.d)}${f('h', '높이 (Z)', q.h)}</div>
+          ${q.s === 'poly' && !rot2 ? '<p class="props-meta">둘러싼 네모의 치수입니다 — 윤곽이 그 비율로 늘어납니다.</p>' : turned ? '<p class="props-meta">돌리기 전의 재단 치수입니다.</p>' : ''}
+          ${q.s === 'poly' && q.pts.length <= 24 && !rot2 ? `<p class="props-meta">꼭짓점 ${q.pts.length}개 — ${{ y: '정면도', z: '평면도', x: '측면도' }[q.ax || 'y']}에서 주황 점을 끌어 옮기고, 꼭짓점이나 변 가운데를 <b>누르면</b> 둥글게·곡선·지우기를 아래 막대에서 고릅니다.</p>` : ''}`;
+    // 자리 (+ 조금씩 옮기기)
+    const nb = (ax, d, t, tip) => `<button type="button" class="btn" data-act="ds-part-nudge" data-ax="${ax}" data-d="${d}" title="${tip} ${step}mm">${t}</button>`;
+    const pos = `${q.s === 'bar' ? `<div class="field-group-label">시작 점 <small>mm</small></div><div class="field-grid ds-3">${f('a0', 'X', q.a[0])}${f('a1', 'Y (깊이)', q.a[1])}${f('a2', 'Z (높이)', q.a[2])}</div>
+        <div class="field-group-label">끝 점 <small>mm</small></div><div class="field-grid ds-3">${f('b0', 'X', q.b[0])}${f('b1', 'Y (깊이)', q.b[1])}${f('b2', 'Z (높이)', q.b[2])}</div>`
+      : `<div class="field-grid ds-3">${f('x', 'X', q.x)}${f('y', 'Y (깊이)', q.y)}${f('z', 'Z (높이)', q.z)}</div>`}
+      <div class="ds-nudge" role="group" aria-label="조금씩 옮기기">
+        ${nb(0, -1, '← 왼쪽', '왼쪽으로')}${nb(0, 1, '오른쪽 →', '오른쪽으로')}${nb(1, -1, '앞으로', '앞으로')}${nb(1, 1, '뒤로', '뒤로')}${nb(2, -1, '↓ 아래', '아래로')}${nb(2, 1, '위 ↑', '위로')}
+        <button type="button" class="btn ds-nudge-step" data-act="ds-part-step" title="한 번에 옮기는 거리 (누르면 바뀜)">${step}mm</button>
+      </div>`;
+    // 돌리기
+    const rot = `${q.s === 'bar' || curved || turned ? '' : `<div class="field-group-label">90° 세우기·눕히기 <small>가운데는 그대로, 두 치수를 맞바꿈</small></div>
+        <div class="btn-row ds-rot"><button type="button" class="btn" data-act="ds-part-rot" data-ax="z" title="위에서 봐서 90° (폭 ↔ 깊이)">폭 ↔ 깊이</button><button type="button" class="btn" data-act="ds-part-rot" data-ax="x" title="세우기·눕히기 (깊이 ↔ 높이)">깊이 ↔ 높이</button><button type="button" class="btn" data-act="ds-part-rot" data-ax="y" title="세우기·눕히기 (폭 ↔ 높이)">폭 ↔ 높이</button></div>`}
+      ${tilt ? `<div class="field-grid ds-fields">
+          <div class="field"><label class="field-label">기울기 (°, 반시계 +)</label><div class="field-box"><input type="text" inputmode="decimal" data-part="rd" value="${esc(String(q.rd))}" autocomplete="off" aria-label="기울기 (도)"></div></div>
+          <div class="field"><label class="field-label">어디서 보고</label><div class="field-row">${sel2('ra', [['y', '정면에서'], ['z', '위에서'], ['x', '옆에서']], q.ra)}</div></div></div>` : ''}
+      <div class="btn-row"><button type="button" class="btn" data-act="ds-part-tilt" title="몇 도 돌릴지 · 곧게 · 좌우/위아래 뒤집기 (재단 치수는 그대로)">${turned ? '더 돌리기 · 뒤집기' : '각도로 돌리기 · 뒤집기'}</button>${turned ? '<button type="button" class="btn" data-act="ds-part-flat" title="돌린 것을 없애고 반듯하게">곧게 되돌리기</button>' : ''}</div>
+      <p class="props-meta">그림에서는 주황 돌리기 점(↻)을 끌어도 됩니다. 입체 그림에서는 X·Y·Z 세 방향으로 돌릴 수 있습니다.</p>`;
+    // 모양 고치기
+    const shape = `<div class="btn-row ds-ops">${q.s === 'bar' || q.s === 'arc' ? '' : '<button type="button" class="btn" data-act="ds-part-shape" title="둥글게(원·타원·모서리 R) · 사다리꼴·삼각형·육각형 같은 다각형 · 화살표·별… · 네모로 되돌리기">모양</button>'}${curved || tilt ? '' : '<button type="button" class="btn" data-act="ds-part-cut" title="한 방향으로 여러 조각으로 (같은 크기로, 또는 길이를 정해서)">자르기</button><button type="button" class="btn" data-act="ds-part-bend" title="정한 자리에서 끝 쪽을 꺾어 ㄱ자로">꺾기</button>'}<button type="button" class="btn" data-act="ds-part-array" title="같은 간격으로 여러 개 (선반 여러 단)">여러 개</button>${q.role === 'bar' && q.s !== 'rnd' ? '<button type="button" class="btn" data-act="ds-part-taper" title="막대 한쪽 끝을 가늘게 (테이퍼 다리)">테이퍼</button>' : ''}</div>`;
+    const shapeSum = q.s === 'poly' ? `다각형 · 꼭짓점 ${q.pts.length}개` : q.s === 'rnd' ? (q.full ? '원·타원' : `모서리 R${fmt(q.r)}`) : q.s === 'arc' ? '휘어 붙임' : q.s === 'bar' || q.role === 'bar' ? (q.tp > 0 && q.tp < 1 ? `막대 · 끝 ${Math.round(q.tp * 100)}%` : '막대') : '네모';
+    const canMove = panel && !curved && !tilt;
+    return `${head}
+      ${secHtml('p-base', '이름·자재', joinSum([M.name, finName]), base)}
+      ${secHtml('p-size', '크기', q.s === 'bar' ? `길이 ${fmt(D().lenOf(q))} mm` : partSize(q), size, true)}
+      ${secHtml('p-pos', '자리 · 옮기기', where.replace('자리 ', ''), pos, true)}
+      ${secHtml('p-rot', '돌리기', rot2 ? '두 방향으로 돌림' : tilt ? `${fmt(Math.abs(q.rd))}° 기울임` : turned ? '돌림' : '반듯함', rot, turned)}
+      ${secHtml('p-shape', '모양 고치기', shapeSum, shape)}
+      ${canMove ? secHtml('p-mv', '3D에서 움직임 (문·서랍)', (MV.find((x) => x[0] === (q.mv || '')) || MV[0])[1], `<div class="field"><div class="field-row">${sel2('mv', MV, q.mv || '')}</div></div><p class="props-meta">문(경첩 방향)이나 서랍으로 정하면 3D 보기에서 열립니다.</p>`, !!q.mv) : ''}
+      <div class="ds-part-foot"><button type="button" class="btn" data-act="ds-part-copy">부재 복제</button><button type="button" class="btn btn-danger" data-act="ds-part-del">부재 지우기</button></div>`;
   }
   function toolHtml() {
     const t = App.ui.tool;
@@ -412,32 +527,30 @@
   function propsHtml(el) {
     const K = D().KINDS[el.kind] || D().KINDS.free;
     const param = el.kind !== 'free' && el.kind !== 'model';
-    const F = fieldsOf(el), lists = F.filter((f) => f.type === 'list');
-    const grid = F.filter((f) => f.type !== 'check' && f.type !== 'list'), checks = F.filter((f) => f.type === 'check');
+    const F = fieldsOf(el), sums = designSums(el), by = (g) => F.filter((f) => f.type !== 'list' && groupOf(f) === g);
+    const pre = param && K.presets.length ? `<div class="field"><label class="field-label">규격 예시</label><div class="field-row"><select class="field-select" id="dsPreset"><option value="">고르면 그 치수로 바뀝니다</option>${K.presets.map(([n], i) => `<option value="${i}">${esc(n)}</option>`).join('')}</select></div></div>` : '';
+    const secs = [];
+    if (by('size').length || pre) secs.push(secHtml('size', '크기', sums.size || '', pre + gridOf(el, by('size')), true));
+    F.filter((f) => f.type === 'list').forEach((f, i) => secs.push(secHtml(`list-${f.k}`, shortLabel(f.label), sums[`list-${f.k}`], listHtml(el, f, true), i === 0)));
+    GROUPS.forEach(([g, t]) => { const fs = by(g); if (fs.length) secs.push(secHtml(g, t, sums[g], gridOf(el, fs), g === 'build')); }); // 처음엔 크기·모양·구성만 열어 둠
+    if (el.kind !== 'model') secs.push(secHtml('info', '치수 정보', sums.info || '', `<div id="dsInfo">${infoHtml(el)}</div>`));
+    secs.push(secHtml('manage', param ? '풀기·복제·지우기' : '복제·지우기', '', `<div class="btn-row">
+        ${param ? '<button type="button" class="btn" data-act="ds-explode" title="값으로 만든 부재를 하나씩 옮기고 고칠 수 있게 풀어 놓음">부재로 풀기</button>' : ''}
+        <button type="button" class="btn" data-act="ds-copy">설계 복제</button>
+        <button type="button" class="btn btn-danger" data-act="ds-del">설계 지우기</button>
+      </div>${param ? '<p class="props-meta">부재로 풀면 판·막대를 하나씩 옮기고 자르고 돌릴 수 있습니다 (값으로는 더 못 바꿈).</p>' : ''}`));
     return `
       <div class="ds-props">
         <div class="props-head"><h2>설계</h2><small>${esc(K.label)}</small></div>
         <div class="field"><label class="field-label" for="dsName">이름</label><div class="field-box"><input id="dsName" type="text" maxlength="30" value="${esc(el.name)}" autocomplete="off"></div></div>
+        <div class="ds-acts">
+          <button type="button" class="btn btn-primary ds-act-3d" data-act="ds-3d" title="큰 3D 창 — 돌려 보기 · 문 열기 · 분해도 · 사진 저장"><span class="ico ico-sm" data-icon="cube"></span><span>3D 보기</span></button>
+          <button type="button" class="btn" data-act="ds-pdf" title="설계도면과 부재표를 PDF로">설계도면 PDF</button>
+          ${el.kind === 'model' ? '' : '<button type="button" class="btn" data-act="ds-object" title="인테리어·조감도 도면에 가구·물건처럼 놓을 수 있게 내 사물로 등록">사물로 등록</button>'}
+        </div>
         ${toolHtml()}
-        ${param && K.presets.length ? `<div class="field"><label class="field-label">규격 예시</label><div class="field-row"><select class="field-select" id="dsPreset"><option value="">고르면 그 치수로 바뀝니다</option>${K.presets.map(([n], i) => `<option value="${i}">${esc(n)}</option>`).join('')}</select></div></div>` : ''}
-        ${lists.map((f) => listHtml(el, f)).join('')}
-        ${grid.length ? `<div class="field-grid ds-fields">${grid.map((f) => fieldHtml(el, f)).join('')}</div>` : ''}
-        ${checks.map((f) => fieldHtml(el, f)).join('')}
-        <div id="dsInfo">${infoHtml(el)}</div>
-        <div id="dsPart">${partHtml(el)}</div>
-        <div class="btn-row">
-          <button type="button" class="btn btn-primary" data-act="ds-3d">3D로 보기</button>
-          <button type="button" class="btn" data-act="ds-pdf">설계도면 PDF</button>
-        </div>
-        <div class="btn-row">
-          ${el.kind === 'model' ? '' : '<button type="button" class="btn" data-act="ds-object" title="인테리어·조감도 도면에 가구·물건처럼 놓을 수 있게 내 사물로 등록">사물로 등록 (도면에 놓기)</button>'}
-          ${param ? '<button type="button" class="btn" data-act="ds-explode" title="값으로 만든 부재를 하나씩 옮기고 고칠 수 있게 풀어 놓음">부재로 풀기</button>' : ''}
-        </div>
-        <div class="btn-row">
-          <button type="button" class="btn" data-act="ds-copy">설계 복제</button>
-          <button type="button" class="btn btn-danger" data-act="ds-del">설계 지우기</button>
-        </div>
-        <p class="props-meta">${el.kind === 'model' ? '내려받은 모델을 네 방향에서 본 그림입니다. 치수는 등록할 때 넣은 크기입니다 (내 사물에서 고칠 수 있음).' : '위쪽에서 정면·평면·측면·입체·전체 그림을 고릅니다. 부재를 누르면 아래 빠른 막대로 옮기고·돌리고·복제하고, 주황 점을 끌면 크기, 치수 숫자를 누르면 숫자로 고칩니다. 휠·두 손가락으로 확대, 빈 곳을 끌면 화면 이동.'}</p>
+        ${el.kind === 'model' ? `<div id="dsInfo">${infoHtml(el)}</div><p class="props-meta">내려받은 모델을 네 방향에서 본 그림입니다. 치수는 등록할 때 넣은 크기입니다 (내 사물에서 고칠 수 있음).</p>` : ''}
+        <div class="ds-secs">${secs.join('')}</div>
       </div>`;
   }
   function emptyHtml() {
@@ -445,16 +558,28 @@
       <p><b>자유 설계</b>로 판·막대를 하나씩 넣어 직접 만들거나, <b>아트월</b>(템바·웨인스코팅·타일·니치·하부장·벽난로), 수납장·책장, 테이블(원형·육각·ㄱ자·벌어진 다리), 아치 책장·계단형 책장·A자 선반·나무 모양 책장·벌집 선반·의자, 카운터, 각파이프 틀, 전광판(LED) 틀을 치수로 만들고 재단표와 설계도면(PDF·DXF)을 뽑습니다. 내려받은 3D 모델(GLB·OBJ·DAE·STL, 압축파일째로도)을 열어 볼 수도 있습니다.</p>
       <button type="button" class="btn btn-primary" data-act="ds-new">＋ 새 설계</button></div></div>`;
   }
-  /** 속성 칸을 그림 (props.js가 설계 모드일 때 부름) */
+  /** 속성 칸을 그림 (props.js가 설계 모드일 때 부름).
+      칸을 통째로 바꾸는 동안 치던 칸이 빠지며 change·blur가 다시 부르면 (바꾸는 도중에 또 바꾸면 오류) 끝난 뒤 한 번 더 그림 */
+  let painting = 0;
   function renderProps(pane) {
+    if (painting) { painting = 2; return; }
+    painting = 1;
+    try { paintProps(pane); } finally {
+      const again = painting === 2;
+      painting = 0;
+      if (again) { formKey = ''; renderProps(pane); }
+    }
+  }
+  function paintProps(pane) {
     const el = cur();
     const key = el ? `${el.id}|${el.kind}|${sel || ''}|${App.ui.tool}|${userParts(el).length}|${listSig(el)}|${fieldsOf(el).map((f) => f.k).join(',')}` : 'none';
     const badge = document.getElementById('propsBadge');
     if (badge) { badge.hidden = true; App.ui.syncSheetButton(); }
+    const partNow = !!(el && sel && el.kind !== 'model' && D().build(el).parts.some((x) => x.id === sel));
     if (key !== formKey || !pane.querySelector('.ds-props')) {
       formKey = key;
-      const top = pane.scrollTop;
-      pane.innerHTML = el ? propsHtml(el) : emptyHtml();
+      const top = partNow ? 0 : pane.scrollTop; // 부재 편집 칸은 맨 위부터
+      pane.innerHTML = !el ? emptyHtml() : partNow ? `<div class="ds-props is-part"><div id="dsPart">${partHtml(el)}</div></div>` : propsHtml(el);
       App.icons.apply(pane);
       pane.scrollTop = top;
       return;
@@ -475,15 +600,18 @@
         const it = list[+row.dataset.i];
         if (it) row.querySelectorAll('[data-li]').forEach((inp) => { if (inp === active) return; const v = it[inp.dataset.li]; if (v != null) inp.value = v; else if (inp.tagName === 'INPUT') inp.value = ''; });
       });
-      const sm = box.querySelector('.field-group-label small');
-      if (sm) sm.textContent = sm.textContent.replace(/폭 합 [\d,.]+ mm/, `폭 합 ${fmt(list.reduce((t, it) => t + (Number(it.w) || 0), 0))} mm`);
     });
+    if (!partNow) { // 서랍 머리의 지금 값
+      const sums = designSums(el);
+      pane.querySelectorAll('[data-sum]').forEach((x) => { const t = sums[x.dataset.sum]; if (t != null && x.textContent !== t) x.textContent = t; });
+    }
     const nm = pane.querySelector('#dsName');
     if (nm && nm !== active) nm.value = el.name;
     const info = pane.querySelector('#dsInfo');
     if (info) info.innerHTML = infoHtml(el);
     const part = pane.querySelector('#dsPart');
-    if (part && !part.contains(active)) part.innerHTML = partHtml(el);
+    const typing = !!active && part && part.contains(active) && /^(INPUT|SELECT|TEXTAREA)$/.test(active.tagName); // 단추를 누른 뒤에는 새 값으로 다시
+    if (part && !typing) { part.innerHTML = partHtml(el); App.icons.apply(part); }
   }
 
   /* ── 집계 칸: 부재표 ── */
@@ -673,7 +801,8 @@
         <p class="props-meta">인테리어의 <b>가구</b>, 조감도의 <b>물건</b> 도구 → <b>내 사물</b>에서 골라 도면에 놓고 3D로 볼 수 있습니다. 설계를 고친 뒤 다시 ‘사물로 등록’을 누르면 놓인 것까지 바뀝니다.</p>`,
       actions: [{ id: 'close', label: '닫기' }, { id: 'event', label: '조감도에 놓기' }, { id: 'interior', label: '인테리어에 놓기', primary: true }],
     });
-    if (r.id === 'interior' || r.id === 'event') { App.modes.set(r.id, true); App.libraryUI.placeNow(m.name); }
+    // 도면은 모드마다 따로: 그 모드에서 마지막에 연 도면(없으면 빈 도면)을 열고 거기에 놓음
+    if ((r.id === 'interior' || r.id === 'event') && (await App.modes.set(r.id, true))) App.libraryUI.placeNow(m.name);
     return id;
   }
 
@@ -1829,12 +1958,26 @@
     return made;
   }
   /** 고른 부재의 숫자 칸(속성)을 엶: 휴대폰은 서랍을 올림 */
-  function openPartFields() {
+  /** ‘편집’: 속성 칸을 열어 고른 부재의 편집 칸을 보여 줌 (휴대폰은 서랍을 반쯤 엶).
+      opt.sec: 그 서랍을 열고 그리로 (아트월의 구역·개구부 목록 따위), opt.i: 목록의 몇째 줄 */
+  function openPartFields(opt = null) {
     const tab = document.getElementById('tab-props');
     if (tab && tab.getAttribute('aria-selected') !== 'true') tab.click();
     const sh = App.ui.sheet;
-    if (App.ui.mobile && App.ui.mobile.matches && sh && !sh.isOpen()) sh.set(Math.max(sh.lastOpen || 0, sh.max() * 0.55));
-    setTimeout(() => { const p = document.getElementById('dsPart'); if (p) p.scrollIntoView({ block: 'start', behavior: 'smooth' }); }, 60);
+    if (App.ui.mobile && App.ui.mobile.matches && sh && !sh.isOpen()) sh.set(Math.max(sh.lastOpen || 0, sh.max() * 0.6));
+    if (opt && opt.sec) secSave(opt.sec, true);
+    formKey = ''; refreshPanes();
+    setTimeout(() => {
+      const pane = document.getElementById('pane-props');
+      if (!pane) return;
+      let t = null;
+      if (opt && opt.sec) { const d = pane.querySelector(`details[data-sec="${opt.sec}"]`); if (d) { d.open = true; t = (opt.i != null && d.querySelector(`[data-i="${opt.i}"]`)) || d; } }
+      else t = document.getElementById('dsPart');
+      if (!t) return;
+      if (t.id === 'dsPart') pane.scrollTop = 0; else t.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      t.classList.remove('is-flash'); void t.offsetWidth; t.classList.add('is-flash'); // 어디가 열렸는지 잠깐 빛남
+    }, 60);
+    return true;
   }
   let quickKey = '';
   let barOpen = false;   // 좁은 화면: ‘⋯’로 펼친 줄(조금씩 옮기기·여러 개·자르기·꺾기·둥글게)
@@ -1933,7 +2076,7 @@
         const dp = top3d ? DEPTH.top : DEPTH[v] || DEPTH.front, curved = q.s === 'poly' || q.s === 'arc', tilt = D().turned(q);
         bar.innerHTML = `
           <div class="ds-q-row ds-q-main">
-            <button type="button" class="btn ds-q-name" data-dq="edit" title="이름·자재·크기·자리를 숫자로 (속성 칸)"><b>${esc(q.n || '부재')}</b><small id="dsQSize">${esc(sizeText)}</small></button>
+            <button type="button" class="btn ds-q-name ds-q-edit" data-dq="edit" title="이 부재 편집 — 이름·자재·크기·자리·돌리기·모양을 한 칸에서"><span class="ico ico-sm" data-icon="edit"></span><span class="ds-q-et"><b>편집 <span class="ds-q-nm">· ${esc(q.n || '부재')}</span></b><small id="dsQSize">${esc(sizeText)}</small><small class="ds-q-nm2">${esc(q.n || '부재')}</small></span></button>
             ${q.s === 'arc' ? '' : '<button type="button" class="btn" data-dq="rot" title="지금 보는 면에서 90° 돌리기 (세우기·눕히기)">90°</button>'}
             <button type="button" class="btn" data-dq="dup" title="옆이나 위에 하나 더 (Ctrl+D)">복제</button>
             <button type="button" class="btn btn-danger" data-dq="del" title="이 부재 지우기 (Del)">삭제</button>
@@ -1960,10 +2103,10 @@
       } else if (q) {
         bar.innerHTML = `
           <div class="ds-q-row ds-q-main">
-            <button type="button" class="btn ds-q-name" data-dq="edit" title="이 부재의 크기·자리 보기"><b>${esc(q.n || '부재')}</b><small id="dsQSize">${esc(sizeText)}</small></button>
-            ${el.kind !== 'free' ? '<button type="button" class="btn btn-primary" data-dq="explode" title="값으로 만든 부재를 하나씩 옮기고 고칠 수 있게 풀기">부재로 풀어 고치기</button>' : ''}
+            <button type="button" class="btn ds-q-name ds-q-edit" data-dq="edit" title="이 부재에 해당하는 값 고치기 (문짝이면 문짝 수·색·손잡이, 선반이면 선반 수·판…)"><span class="ico ico-sm" data-icon="edit"></span><span class="ds-q-et"><b>편집 <span class="ds-q-nm">· ${esc(q.n || '부재')}</span></b><small id="dsQSize">${esc(sizeText)}</small><small class="ds-q-nm2">${esc(q.n || '부재')}</small></span></button>
+            ${el.kind !== 'free' ? '<button type="button" class="btn" data-dq="explode" title="값으로 만든 부재를 하나씩 옮기고 고칠 수 있게 풀기">부재로 풀기</button>' : ''}
           </div>
-          <p class="ds-q-note">값으로 만든 부재 — 크기는 속성의 값으로 바꾸거나, 풀어서 직접 고칩니다.</p>`;
+          <p class="ds-q-note">값으로 만든 부재 — ‘편집’에서 이 부재에 해당하는 값을 고치거나, 풀어서 하나씩 고칩니다.</p>`;
       } else if (cell) { // 빈 칸을 골랐을 때: 그 칸에 넣을 것. 종류를 누르면 둘째 줄에서 몇 개인지 고름 (봉은 바로)
         const W = cell.x[1] - cell.x[0], H = cell.z[1] - cell.z[0];
         const K = [['shelf', '선반', '이 칸에 선반을 같은 간격으로'], ['div', '칸막이', '이 칸을 세로 칸막이로 나눔'], ['drawer', '서랍', '이 칸에 서랍 (앞판 + 통)'], ['door', '문짝', '이 칸 앞에 문짝 (3D에서 열림)'], ['rod', '봉', '옷걸이 봉']];
@@ -2541,15 +2684,17 @@
         <ul><li>위쪽 <b>정면 · 평면 · 측면</b>으로 보는 방향을 바꿉니다. <b>입체</b>는 돌려 보며 고치는 3D 화면, <b>전체</b>는 네 그림 한 장(PDF와 같음), <b>조립</b>은 부재를 벌려 놓고 부품 기호(A, B, C…)를 붙인 조립도입니다 (기호는 집계·부재표와 같음).</li>
           <li>휠·두 손가락으로 확대하고 빈 곳을 끌면 화면이 움직입니다. 부재를 고치는 동안 화면은 저절로 움직이지 않습니다 (전체를 보려면 <b>화면 맞춤</b>).</li>
           ${!(App.ui.mobile && App.ui.mobile.matches) ? '' : foldedPhone()
-    ? '<li><b>휴대폰</b>: 막대를 접어 두었습니다 — 위쪽 단추(<b>정면 ▾</b>)로 보는 그림을 바꾸고, <b>왼쪽 위 ☰</b>를 열면 모드·파일·설정과 <b>설계물 이름</b> 단추(설계물 바꾸기·＋ 새 설계·치수/숨은선/미리보기·3D 보기)가 나옵니다. 아래에는 <b>도구</b>·<b>＋ 넣기</b>·화면 맞춤·<b>속성·집계</b> 단추가 있고, 부재나 빈 칸을 고르면 그 자리가 고른 것의 단추로 바뀝니다.</li>'
-    : '<li><b>휴대폰</b>: 위쪽의 <b>설계물 이름</b> 단추에 설계물 바꾸기·＋ 새 설계·치수/숨은선/미리보기·3D 보기가 있고, 속성·집계는 아래 도구 줄 오른쪽 끝의 <b>속성·집계</b>로 엽니다.</li>'}</ul>
+    ? '<li><b>휴대폰</b>: 막대를 접어 두었습니다 — 위쪽 단추(<b>정면 ▾</b>)로 보는 그림을 바꾸고, <b>왼쪽 위 ☰</b>를 열면 모드·파일·설정과 <b>설계물 이름</b> 단추(설계물 바꾸기·＋ 새 설계·치수/숨은선/미리보기)가 나옵니다. 아래에는 <b>도구</b>·<b>＋ 넣기</b>·<b>3D</b>(큰 3D 보기)·화면 맞춤·<b>속성·집계</b> 단추가 있고, 부재나 빈 칸을 고르면 그 자리가 고른 것의 단추(<b>편집</b>·복제·삭제…)로 바뀝니다.</li>'
+    : '<li><b>휴대폰</b>: 위쪽의 <b>설계물 이름</b> 단추에 설계물 바꾸기·＋ 새 설계·치수/숨은선/미리보기가 있고, 큰 3D 보기는 오른쪽 아래 <b>3D</b> 단추, 속성·집계는 아래 도구 줄 오른쪽 끝의 <b>속성·집계</b>로 엽니다.</li>'}</ul>
         <h3>2. 부재 넣기</h3>
         <ul><li>빈 자유 설계는 <b>＋ 통 만들기</b>로 시작하면 쉽습니다 — 폭·높이·깊이만 넣으면 옆판·천판·지판·뒤판이 한 번에 생깁니다.</li>
           <li>아래 <b>+가로판 · +세로판 · +정면판 · +막대 · +LED</b>(휴대폰은 <b>＋ 넣기</b>를 누르면 펼쳐짐)를 누르면 바로 생깁니다. 가로판은 양옆 판 사이에 맞는 크기로 가장 넓은 칸 가운데에, 세로판은 위아래 판 사이에 맞춰 들어갑니다 (확대해 보고 있으면 보는 칸에).</li>
           <li><b>빈 칸을 누르면</b> 그 칸이 표시되고, 아래의 <b>선반 · 칸막이 · 서랍 · 문짝 · 봉</b>으로 한 번에 채웁니다 (선반 3장을 같은 간격으로, 서랍 3단 …).</li>
           <li>왼쪽(아래) 도구 <b>판 · 막대 · LED</b>로 끌어서 그려도 됩니다.</li></ul>
         <h3>3. 고치기</h3>
-        <ul><li>부재를 눌러 고르고 <b>끌면 옮겨집니다</b> (다른 판의 면에 붙으면 분홍 선이 보임). 둘레의 <b>청록 화살표</b>는 누르면 한 칸, <b>꾹 누르면 계속</b>, 끌면 그 방향으로만 옮깁니다 (꾹 누른 것은 되돌리기 한 번에 돌아감).</li>
+        <ul><li><b>속성</b>은 비슷한 것끼리 묶은 <b>서랍</b>입니다 (크기 · 모양·구성 · 재료·색 · 세부 치수 · LED 조명 · 치수 정보). 머리를 누르면 열리고 닫히며, 닫아 둔 서랍 머리에 지금 값이 보이고, 열어 둔 서랍은 다음에도 열려 있습니다. 맨 위에 <b>3D 보기</b> · 설계도면 PDF · 사물로 등록.</li>
+          <li>부재를 누르면 아래 막대 첫 단추가 <b>편집</b>이 됩니다 — 누르면 속성 칸이 <b>그 부재만 고치는 칸</b>으로 바뀝니다: 직접 넣은 부재는 <b>크기 · 자리·옮기기(← → 앞뒤 위아래 단추) · 돌리기 · 모양 고치기 · 이름·자재</b>와 복제·지우기, 값으로 만든 부재(수납장의 문·선반…)는 <b>그 부재에 해당하는 값</b>(문짝 판재·색·손잡이 …)만 모아 보여 줍니다. <b>‹ 설계 전체</b>로 돌아갑니다.</li>
+          <li>부재를 눌러 고르고 <b>끌면 옮겨집니다</b> (다른 판의 면에 붙으면 분홍 선이 보임). 둘레의 <b>청록 화살표</b>는 누르면 한 칸, <b>꾹 누르면 계속</b>, 끌면 그 방향으로만 옮깁니다 (꾹 누른 것은 되돌리기 한 번에 돌아감).</li>
           <li><b>주황 돌리기 점</b>(휜 화살)을 끌면 그 그림에서 돌아갑니다 — 5°씩, 15°·90° 가까이면 붙고 Alt는 1°씩. 그냥 누르면 <b>돌리기 창</b>(각도 칩·숫자·좌우/위아래 뒤집기·곧게). 다른 그림(평면·측면)에서 한 번 더 돌리면 <b>어느 방향으로든</b> 돌아갑니다 — 재단 치수는 그대로이고 부재표에 ‘비스듬히 붙임’이 적힙니다. 기운 판은 판을 따라 늘이고 줄이는 주황 점이 생깁니다.</li>
           <li><span class="ds-dot"></span> <b>주황 점</b>을 끌면 크기가 바뀝니다. <b>주황 치수 숫자</b>를 누르면 숫자로 고칩니다 (1200-36 같은 셈도 됨).</li>
           <li>아래 막대: <b>90°</b> 세우기·눕히기(돌린 판·다각형은 지금 그림에서 90° 돌림), <b>복제</b>, <b>삭제</b>, <b>더보기</b>(조금씩 옮기기 · 여러 개 · 자르기 · 꺾기 · 모양 · 돌리기 · 테이퍼).</li>
@@ -2564,8 +2709,11 @@
           <li><b>틀만</b>(아트월·게이트): 위쪽 표시 단추 <b>틀만</b>을 켜면 마감·바탕판이 빠지고 속 틀과 부재 이름(샛기둥·킹스터드·헤더·크리플…), 개구부의 틀 안치수가 나옵니다 — 그때는 틀 부재를 눌러 길이를 봅니다.</li></ul>
         <h3>4. 입체(3D)에서</h3>
         <ul><li>빈 곳을 끌면 돌아가고, 방향 단추(앞·오른쪽·뒤·왼쪽·위)로 보는 쪽을 정합니다.</li>
-          <li>고른 부재를 끌면 바닥을 따라(옆에서 보면 좌우·위아래로) 옮겨지고, 위쪽 <b>↕</b> 점은 높이, 주황 점은 그 면을 늘이고 줄입니다. 점을 그냥 누르면 숫자로 넣습니다.</li>
-          <li><b>↕</b> 옆의 <b>주황 돌리기 점</b>을 옆으로 끌면 위에서 본 방향으로 돌아가고, 누르면 돌리기 창이 열립니다.</li></ul>
+          <li>고른 부재를 끌면 바닥을 따라(옆에서 보면 좌우·위아래로) 옮겨집니다. 직접 넣은 부재를 고르면 왼쪽에 <b>크기 · 옮기기 · 돌리기</b> 단추가 나옵니다.</li>
+          <li><b>크기</b>: 주황 점을 끌어 그 면을 늘이고 줄이고, 위쪽 <b>↕</b> 점은 높이, 그 옆 <b>주황 돌리기 점</b>은 위에서 본 방향으로 돌립니다.</li>
+          <li><b>옮기기</b>: 부재 가운데에서 뻗은 <b>X(빨강) · Y(초록) · Z(파랑)</b> 화살표 끝 점을 끌면 그 방향으로만 옮겨집니다 (10mm·다른 부재 면에 붙음, Alt는 1mm).</li>
+          <li><b>돌리기</b>: 부재를 두른 <b>X · Y · Z 고리</b>를 끌면 그 축으로 돕니다 (5°씩 · 15°·90°에 붙음) — 세 방향 어디로든.</li>
+          <li>점을 끌지 않고 누르면 숫자로 넣습니다 (화살표는 옮길 거리, 고리는 돌리기 창).</li></ul>
         <h3>5. 뽑기</h3>
         <ul><li><b>집계</b>에 부재표(부품 기호·재단 치수·원장 수·재료비), <b>설계도면</b>(PDF: 도면 · 틀 도면 · 조립도 · 부재표)·DXF·CSV. <b>사물로 등록</b>하면 인테리어·조감도 도면에 놓을 수 있습니다.</li>
           <li>재단한 판에 부품 기호를 적어 두고 <b>조립</b> 그림대로 맞추면 됩니다 (벌린 거리는 보기 좋게 잡은 것).</li></ul>
@@ -2648,7 +2796,8 @@
     pv.raf = 0;
     const box = pvBox(), el = isMode() ? cur() : null;
     if (!box || box.hidden || !el) return;
-    if (!document.getElementById('dialog').hidden) return; // 창(3D 보기 따위)이 덮는 동안은 쉼
+    const dlg = document.getElementById('dialog');
+    if (!dlg.hidden && dlg.querySelector('canvas')) return; // 3D 보기처럼 그림을 그리는 창이 덮는 동안은 쉼 (닫히면 dialogclose로 다시)
     const doors = App.current.designDoors !== false, B = el.kind === 'model' ? el.objId : D().build(el); // 부재가 바뀌면 build가 새 결과를 돌려줌 (설계물은 그 자리에서 고쳐질 수 있어 결과로 비교)
     if (pv.el === el && pv.B === B && pv.sel === sel && pv.doors === doors) return;
     if (now - pv.last < 90) { pv.raf = requestAnimationFrame(previewStep); return; } // 끄는 동안은 1초에 10번쯤
@@ -2739,6 +2888,20 @@
         return null;
       }
       case 'ds-part-del': return deletePart();
+      case 'ds-part-back': sel = null; vsel = null; formKey = ''; quickKey = ''; refreshPanes(); render(); return true; // ‹ 설계 전체
+      case 'ds-part-nudge': { // 편집 칸의 조금씩 옮기기 (X·Y·Z 그대로의 방향)
+        const q = curPart();
+        if (!el || !q || !btn) return null;
+        const sh = [0, 0, 0]; sh[+btn.dataset.ax] = (+btn.dataset.d || 0) * step;
+        setPart(el, q.id, moved(q, sh), '부재 옮기기');
+        return true;
+      }
+      case 'ds-part-step': {
+        step = STEPS[(STEPS.indexOf(step) + 1) % STEPS.length]; quickKey = ''; renderQuick();
+        document.querySelectorAll('.ds-nudge-step').forEach((b) => { b.textContent = `${step}mm`; });
+        return step;
+      }
+      case 'ds-part-array': return arrayPart();
       case 'ds-part-cut': return cutPart();
       case 'ds-part-bend': return bendPart();
       case 'ds-part-round': return roundPart();
@@ -2943,6 +3106,7 @@
       App.plan._dsFitHook = true;
     }
     App.ui.on('sheet', () => { if (isMode()) syncSheet(); });
+    App.ui.on('dialogclose', () => { if (isMode()) previewKick(); }); // 창이 열려 있는 동안 못 그린 미리보기 (모드를 바꾸자마자 연 도면 목록 따위)
     const help = document.getElementById('btnDsHelp');
     if (help) help.addEventListener('click', () => { closeShow(); closeTopBar(); helpDialog(); });
     // 접어 둔 휴대폰 화면: 위 막대를 닫으면 설계물 메뉴도 닫고, 접기 ↔ 늘 보이기가 바뀌면 빠른 막대를 다시 그림
@@ -2956,6 +3120,7 @@
     ['pane-props', 'pane-summary'].forEach((id) => {
       const pane = document.getElementById(id);
       pane.addEventListener('click', (e) => { if (!isMode()) return; const b = e.target.closest('[data-act^="ds"]'); if (b) act(b.dataset.act, b); });
+      pane.addEventListener('toggle', (e) => { const d = e.target; if (isMode() && d && d.matches && d.matches('details.ds-sec') && d.dataset.sec) secSave(d.dataset.sec, d.open); }, true); // 연 서랍은 이 기기에 기억
       pane.addEventListener('change', (e) => { if (isMode() && (e.target.closest('.ds-props') || e.target.dataset.dprice != null)) onChange(e); });
       pane.addEventListener('keydown', (e) => { if (isMode() && e.key === 'Enter' && e.target.tagName === 'INPUT' && (e.target.closest('.ds-props') || e.target.dataset.dprice != null) && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); e.target.blur(); } });
     });
@@ -3008,7 +3173,7 @@
     /** 설계 종류의 화면(design-art-ui.js)이 쓰는 도구 */
     x: {
       patch, askNumber, calc, fmt, esc, numField, segHtml, segOn, segVal, autoFitted, refitSoon,
-      grid: () => grid(), dragged: (a, b) => dragged(a, b), hitPx: () => hitPx(), openProps: () => openPartFields(),
+      grid: () => grid(), dragged: (a, b) => dragged(a, b), hitPx: () => hitPx(), openProps: (o) => openPartFields(o),
       refresh() { formKey = ''; refreshPanes(); }, requick() { quickKey = ''; renderQuick(); }, render: () => render(),
     },
     // 칸 채우기 · 멀리 떨어진 부재

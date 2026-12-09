@@ -1318,6 +1318,7 @@
         dialogDone = null;
         modal.hidden = true;
         resolve({ id, body });
+        App.ui.emit('dialogclose'); // 창이 덮는 동안 쉬던 것(설계 전체 미리보기 등)이 다시 그리게
       };
     });
   }

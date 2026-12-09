@@ -216,7 +216,7 @@
     if (!R) return undefined;
     const zones = clone(Array.isArray(el.p.zones) && el.p.zones.length ? el.p.zones : [{ t: 'paint', w: 0 }]), ops = clone(Array.isArray(el.p.ops) ? el.p.ops : []), pk = picked(el);
     switch (name) {
-      case 'x-edit': X().openProps(); return true;
+      case 'x-edit': X().openProps(pk ? { sec: pk.kind === 'zone' ? 'list-zones' : 'list-ops', i: pk.i } : null); return true;
       case 'x-add': {
         const k = btn.dataset.k;
         if (k === 'zone') { // 오른쪽 끝에 새 구역: 지금 마지막 구역을 반으로

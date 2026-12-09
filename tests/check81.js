@@ -38,7 +38,7 @@ const near = (a, b, tol = 1) => Math.abs(a - b) <= tol;
   ok('summary quantities: slats by piece, paint by area, base moulding by length', A.fin.some((x) => /템바 살 30×20/.test(x.n) && x.u === '개' && x.q === 36) && A.fin.some((x) => /퍼티·도장/.test(x.n) && x.u === '㎡' && x.q > 2) && A.fin.some((x) => /걸레받이/.test(x.n) && x.u === 'm'), JSON.stringify(A.fin));
   await shot(p, 'artwall-slat-tv');
   // 속성: 구역·개구부 목록
-  const lists = await p.evaluate(() => [...document.querySelectorAll('#pane-props [data-list]')].map((b) => ({ k: b.dataset.list, rows: b.querySelectorAll('[data-i]').length, head: b.querySelector('.field-group-label').textContent.replace(/\s+/g, ' ').trim() })));
+  const lists = await p.evaluate(() => [...document.querySelectorAll('#pane-props [data-list]')].map((b) => ({ k: b.dataset.list, rows: b.querySelectorAll('[data-i]').length, head: (b.querySelector('.field-group-label') || b.closest('.ds-sec').querySelector('.ds-sec-head')).textContent.replace(/\s+/g, ' ').trim() }))); // 3.14: 목록은 서랍 안 (머리가 이름·요약)
   ok('properties list the zones and the openings', lists.length === 2 && lists[0].k === 'zones' && lists[0].rows === 3 && lists[1].k === 'ops' && lists[1].rows === 1 && !/폭 합/.test(lists[0].head), JSON.stringify(lists));
   // 구역 1을 육각 타일로 → 타일 수량이 생김
   await p.selectOption('#pane-props [data-list="zones"] [data-i="0"] [data-li="t"]', 'hex'); await p.waitForTimeout(350);
@@ -54,6 +54,7 @@ const near = (a, b, tol = 1) => Math.abs(a - b) <= tol;
   ok('a slanted boundary may lean left (negative)', (await p.evaluate(() => App.design.current().p.zones[0].lean)) === -400);
   await setLi('zones', 0, 'lean', '');
   ok('clearing an optional field removes it', (await p.evaluate(() => App.design.current().p.zones[0].lean)) === undefined);
+  await p.evaluate(() => { const d = document.querySelector('#pane-props [data-list="ops"]').closest('details'); if (d && !d.open) d.querySelector('summary').click(); }); await p.waitForTimeout(150); // 개구부 서랍을 열고
   await p.click('#pane-props [data-list="ops"] [data-act="ds-li-add"]'); await p.waitForTimeout(300);
   A = await cur(p);
   ok('adding an opening adds a niche (two openings now)', (await p.evaluate(() => App.design.current().p.ops.length)) === 2 && /니치 1/.test(JSON.stringify(A.info)), JSON.stringify(A.info));
@@ -215,10 +216,11 @@ const near = (a, b, tol = 1) => Math.abs(a - b) <= tol;
   await p.waitForTimeout(300);
   const btn = await p.$('#pane-props [data-act="wall-art"]');
   ok('a selected wall offers “design as an art wall”', !!btn && !!wid);
-  if (btn) { await btn.click(); await p.waitForTimeout(600); }
+  const wl = await p.evaluate((id) => { const w = App.doc.get(id); return Math.round(Math.hypot(w.end.x - w.start.x, w.end.y - w.start.y)); }, wid); // 누르기 전에 (3.14: 아트월은 따로 된 설계 도면으로 감)
+  if (btn) { await btn.click(); await p.waitForTimeout(900); }
   A = await cur(p);
-  const wl = await p.evaluate((id) => { const w = App.doc.get(id), G = App.geom; return Math.round(Math.hypot(w.end.x - w.start.x, w.end.y - w.start.y)); }, wid);
   ok('it makes an art wall of that wall’s length in design mode', A && A.kind === 'artwall' && A.size.w === Math.max(600, wl) && (await p.evaluate(() => App.modes.is('design'))), JSON.stringify([A && A.size, wl]));
+  ok('the art wall goes to its own design drawing “집 설계”; the interior drawing keeps its walls only', await p.evaluate(() => { const L = App.projects.list(), d = L.find((x) => x.name === '집 설계'), h = L.find((x) => x.name === '집'); return App.projects.current.name === '집 설계' && !!d && d.mode === 'design' && !!h && h.mode === 'interior' && !(h.designs > 0); }));
   for (const [tpl, n] of [['design-artwall', 8], ['design-shape', 12]]) {
     await p.evaluate(async (id) => { await App.projects.create('예시', id); }, tpl); await p.waitForTimeout(600);
     const list = await p.evaluate(() => App.design.all().map((e) => [e.kind, App.design.build(e).parts.length]));

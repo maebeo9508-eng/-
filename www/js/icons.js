@@ -287,6 +287,36 @@
         stroke(c, [x, 8, x, i % 2 ? 11 : 12.5], 1.4);
       }
     },
+    // 편집: 연필
+    edit(c) {
+      c.lineWidth = 1.8; path(c, [15.5, 4.5, 19.5, 8.5, 9, 19, 4.5, 19.5, 5, 15]); c.stroke();
+      stroke(c, [13, 7, 17, 11], 1.6);
+      c.globalAlpha = 0.25; path(c, [15.5, 4.5, 19.5, 8.5, 9, 19, 4.5, 19.5, 5, 15]); c.fill(); c.globalAlpha = 1;
+    },
+    // 3D 보기: 상자
+    // 3D 손잡이 모드: 크기 (상자 모서리에서 바깥으로 늘이는 화살)
+    gzsize(c) {
+      c.globalAlpha = 0.25; path(c, [4, 10, 14, 10, 14, 20, 4, 20]); c.fill(); c.globalAlpha = 1;
+      c.lineWidth = 1.7; path(c, [4, 10, 14, 10, 14, 20, 4, 20]); c.stroke();
+      stroke(c, [11, 13, 20, 4], 1.8); stroke(c, [14.5, 4, 20, 4, 20, 9.5], 1.8);
+    },
+    // 3D 손잡이 모드: 옮기기 (네 방향 화살)
+    gzmove(c) {
+      stroke(c, [12, 3, 12, 21], 1.8); stroke(c, [3, 12, 21, 12], 1.8);
+      stroke(c, [9, 6, 12, 3, 15, 6], 1.8); stroke(c, [9, 18, 12, 21, 15, 18], 1.8);
+      stroke(c, [6, 9, 3, 12, 6, 15], 1.8); stroke(c, [18, 9, 21, 12, 18, 15], 1.8);
+    },
+    // 3D 손잡이 모드: 돌리기 (둥근 화살)
+    gzturn(c) {
+      c.lineWidth = 1.9; c.beginPath(); c.arc(12, 12, 7.5, 0, Math.PI * 1.45); c.stroke();
+      stroke(c, [8.4, 1.7, 11.4, 4.6, 8.4, 7.5], 1.9);
+      dot(c, 12, 12, 1.6);
+    },
+    cube(c) {
+      c.lineWidth = 1.7; path(c, [12, 3, 20, 7.5, 20, 16.5, 12, 21, 4, 16.5, 4, 7.5]); c.stroke();
+      stroke(c, [4, 7.5, 12, 12, 20, 7.5], 1.7); stroke(c, [12, 12, 12, 21], 1.7);
+      c.globalAlpha = 0.25; path(c, [4, 7.5, 12, 12, 12, 21, 4, 16.5]); c.fill(); c.globalAlpha = 1;
+    },
   };
 
   const cache = new Map();

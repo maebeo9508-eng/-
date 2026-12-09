@@ -165,6 +165,12 @@
           <button type="button" class="btn" data-dir="front" title="앞에서">앞</button>
           <button type="button" class="btn" data-dir="ccw" title="45° 돌리기" aria-label="왼쪽으로 45도 돌리기">↺</button>
         </div>
+        <!-- 고른 부재의 손잡이: 크기(면 점·↕·↻) · 옮기기(X·Y·Z 화살표) · 돌리기(X·Y·Z 고리) — 직접 넣은 부재를 골랐을 때만 보임 -->
+        <div class="ds-gz" role="radiogroup" aria-label="고른 부재 손잡이" hidden>
+          <button type="button" class="btn" role="radio" data-gz="size" aria-checked="true" title="크기 — 면의 주황 점을 끌어 늘이고 줄이기 (↕ 위아래 · ↻ 돌리기)"><span class="ico ico-sm" data-icon="gzsize"></span><span>크기</span></button>
+          <button type="button" class="btn" role="radio" data-gz="move" aria-checked="false" title="옮기기 — X·Y·Z 화살표 끝 점을 끌면 그 방향으로만 (누르면 숫자로)"><span class="ico ico-sm" data-icon="gzmove"></span><span>옮기기</span></button>
+          <button type="button" class="btn" role="radio" data-gz="turn" aria-checked="false" title="돌리기 — X·Y·Z 고리를 끌어 그 축으로 (점을 누르면 각도로)"><span class="ico ico-sm" data-icon="gzturn"></span><span>돌리기</span></button>
+        </div>
       </div>
 
       <div class="stage-top" id="stageTop">

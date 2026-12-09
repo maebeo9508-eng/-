@@ -4,6 +4,7 @@
    - 누르기: 부재 고르기 (같은 자리를 다시 누르면 뒤에 있는 부재, 빈 곳을 누르면 고르기 풀기)
    - 고른 부재를 끌면 옮김: 비스듬히·위에서 보면 바닥을 따라, 옆에서 보면 마주 보는 면을 따라 (10mm·다른 부재 면에 붙음, Alt는 1mm)
    - 주황 점(보이는 면의 가운데): 그 면을 끌어 크기 · ↕ 점: 위아래로 옮김 · 점을 그냥 누르면 숫자로
+   - 고른 부재의 손잡이는 왼쪽의 세 단추로 바꿈: 크기(면 점·↕·↻) · 옮기기(X·Y·Z 화살표 — 그 방향으로만) · 돌리기(X·Y·Z 고리 — 그 축으로)
    - 값으로 만든 설계(수납장·테이블…): 아무것도 안 골랐을 때 청록 점으로 전체 폭·깊이·높이
    장면 좌표는 toModel과 같은 자리 맞춤(design.sceneMap)이고, 부재가 바뀌어 장면 가운데가 움직이면 보는 곳도 같이 옮겨 화면이 흔들리지 않게 한다 */
 (function () {
@@ -63,8 +64,9 @@
     const dir = st.box.querySelector('.ds-dir'), dr = dir ? dir.getBoundingClientRect() : null;
     if (dr && dr.width > w * 0.6) y0 = Math.max(y0, dr.bottom - br.top + 8); // 휴대폰: 방향 단추가 한 줄로 가로지름
     if (qb && !qb.hidden && qb.offsetParent) y1 = Math.min(y1, qb.getBoundingClientRect().top - br.top - 8);
+    const gz = st.box.querySelector('.ds-gz'), x0 = gz && !gz.hidden ? gz.getBoundingClientRect().right - br.left + 6 : 8; // 손잡이 모드 단추 오른쪽부터
     if (y1 - y0 < h * 0.35) { y0 = Math.max(0, y1 - h * 0.35); } // 너무 좁으면 위를 조금 덮어도 됨
-    return { x0: 8, y0: Math.max(0, y0), x1: w - 8, y1: Math.max(y0 + 40, y1) };
+    return { x0: Math.min(x0, w * 0.3), y0: Math.max(0, y0), x1: w - 8, y1: Math.max(y0 + 40, y1) };
   }
   /** 장면 범위에 맞는 거리 (Orbit과 같은 방식, 가리지 않는 칸에 맞춤) */
   function fitDist(b, c) {
@@ -238,6 +240,11 @@
      아무것도 안 골랐고 값으로 만든 설계: 전체 폭·깊이·높이 (청록) */
   const touch = () => !!App.pointerTouch;
   const POS = ['x', 'y', 'z'], SIZE = ['w', 'd', 'h'], AXN = ['폭', '깊이', '높이'];
+  const AXC = ['#e03131', '#2f9e44', '#1971c2'];        // 축 색: X 빨강 · Y 초록 · Z 파랑 (흔한 3D 프로그램과 같게)
+  const AXL = ['X', 'Y', 'Z'], AXW = ['좌우', '앞뒤', '위아래'];
+  const RING_VIEW = ['side', 'front', 'top'], RING_FROM = ['옆에서', '앞에서', '위에서']; // 고리(축)마다 돌리기 창의 ‘어디서 보고’
+  const GZ = ['size', 'move', 'turn'];
+  st.gz = 'size'; // 고른 부재의 손잡이 모드 (처음엔 크기)
   const clone = (o) => JSON.parse(JSON.stringify(o));
   const extent = (q) => { const c = D().corners(q); return { lo: [0, 1, 2].map((k) => Math.min(...c.map((p) => p[k]))), hi: [0, 1, 2].map((k) => Math.max(...c.map((p) => p[k]))) }; };
   /** 설계 좌표의 점 p에서 방향 n으로 1mm 갈 때 화면에서 움직이는 픽셀 벡터.
@@ -267,6 +274,8 @@
     if (!id) return sizeHandles(el, Bs);
     const q = (el.parts || []).find((x) => x.id === id);
     if (!q) return [];
+    if (st.gz === 'move') return moveHandles(q, Bs);
+    if (st.gz === 'turn') return turnHandles(q, Bs);
     const { lo, hi } = extent(q);
     if (q.s === 'bar') {
       const len = D().lenOf(q) || 1, u = q.b.map((v, i) => (v - q.a[i]) / len);
@@ -310,6 +319,99 @@
     }
     return out;
   }
+  /** 3D 화면 위에 떠 있는 단추 묶음(손잡이 모드·방향)의 자리 (캔버스 픽셀, 둘레 10px 더) — 손잡이 점이 그 밑에 숨지 않게 */
+  function overlays() {
+    if (!st.box) return [];
+    const br = st.box.getBoundingClientRect(), out = [];
+    st.box.querySelectorAll('.ds-gz, .ds-dir').forEach((e) => { if (e.hidden || !e.offsetParent) return; const r = e.getBoundingClientRect(); out.push({ x0: r.left - br.left - 10, y0: r.top - br.top - 10, x1: r.right - br.left + 10, y1: r.bottom - br.top + 10 }); });
+    return out;
+  }
+  const under = (pt, rs) => rs.some((r) => pt.x > r.x0 && pt.x < r.x1 && pt.y > r.y0 && pt.y < r.y1);
+  /** 그 점 거리에서 화면과 나란한 1mm의 픽셀 수 */
+  const pxmm = (p, Bs) => { const s = project(st.map(p), Bs); return s ? size().h / (2 * s.z * TH) / 1000 : 0; };
+  /** 옮기기: 부재 가운데에서 X·Y·Z 쪽으로 뻗은 화살표 — 끝 점을 끌면 그 축으로만 옮김.
+      화살표는 부재 밖까지 뻗고, 보는 쪽과 거의 나란한 축(화면에서 아주 짧음)은 뺌 */
+  function moveHandles(q, Bs) {
+    const { lo, hi } = extent(q), c = lo.map((v, k) => (v + hi[k]) / 2), s = project(st.map(c), Bs), out = [];
+    if (!s) return out;
+    const L0 = touch() ? 64 : 52, pad = touch() ? 30 : 24, ov = overlays();
+    for (let k = 0; k < 3; k++) {
+      const n = [0, 0, 0]; n[k] = 1;
+      const v = screenDir(c, n);
+      if (!v) continue;
+      const l = Math.hypot(v.x, v.y), ux = v.x / l, uy = v.y / l, L1 = Math.min(150, Math.max(L0, ((hi[k] - lo[k]) / 2) * l + pad));
+      const L = [L1, L0, 150, 36].find((Lt) => !under({ x: s.x + ux * Lt, y: s.y + uy * Lt }, ov)) || L1; // 끝 점이 단추 밑이면 길이를 바꿔 봄
+      out.push({ kind: 'axis', k, p: c, n, ax: s.x, ay: s.y, ux, uy, x: s.x + ux * L, y: s.y + uy * L });
+    }
+    return out;
+  }
+  /** 돌리기: 부재 가운데를 지나는 X·Y·Z 축 둘레의 고리 (설계 좌표의 원을 화면에 비춘 타원).
+      고리 선 어디든 끌면 그 축으로 돎 — 선처럼 보이는 고리(보는 쪽과 나란함)는 뺌. 축 글자 점은 서로 떨어진 앞쪽 자리에 */
+  function turnHandles(q, Bs) {
+    const { lo, hi } = extent(q), c = lo.map((v, k) => (v + hi[k]) / 2), s = project(st.map(c), Bs), mm = pxmm(c, Bs), out = [];
+    if (!s || !mm) return out;
+    let Rpx;
+    const g = st.drag;
+    if (g && g.kind === 'ring' && g.q.id === q.id) Rpx = g.h.rpx; // 돌리는 동안은 고리 크기를 그대로 (부재 범위가 바뀌어도 흔들리지 않게)
+    else {
+      const S = D().corners(q).map((p) => project(st.map(p), Bs)).filter(Boolean), half = S.length ? Math.max(...S.map((t) => Math.hypot(t.x - s.x, t.y - s.y))) : 30;
+      Rpx = Math.max(touch() ? 58 : 46, Math.min(touch() ? 124 : 112, half + (touch() ? 22 : 16)));
+    }
+    const rmm = Rpx / mm, vd = nrm(sub(st.map.back(Bs.eye), c)), V = visRect(), ov = overlays(), placed = [];
+    for (const k of [2, 0, 1]) {
+      if (Math.abs(vd[k]) < 0.17) continue;
+      const [ku, kv] = D().PLANE[POS[k]], poly = [];
+      for (let i = 0; i < 64; i++) {
+        const t = (i / 64) * Math.PI * 2, P = c.slice();
+        P[ku] += rmm * Math.cos(t); P[kv] += rmm * Math.sin(t);
+        const sp = project(st.map(P), Bs);
+        if (!sp) break;
+        poly.push({ x: sp.x, y: sp.y, t, front: dot(sub(P, c), vd) >= 0 });
+      }
+      if (poly.length < 64) continue; // 고리 일부가 사진기 뒤
+      let best = null, bs = -Infinity;
+      poly.forEach((pt, i) => {
+        if (!pt.front || i % 2) return;
+        const inside = pt.x > V.x0 + 14 && pt.x < V.x1 - 14 && pt.y > V.y0 + 14 && pt.y < V.y1 - 14;
+        const sep = placed.length ? Math.min(...placed.map((o) => Math.hypot(o.x - pt.x, o.y - pt.y))) : 90;
+        const sc = Math.min(sep, 90) + (inside ? 60 : 0) - (under(pt, ov) ? 300 : 0) + Math.hypot(pt.x - s.x, pt.y - s.y) * 0.1;
+        if (sc > bs) { bs = sc; best = pt; }
+      });
+      best = best || poly[0];
+      placed.push(best);
+      out.push({ kind: 'ring', k, p: c, poly, rmm, rpx: Rpx, t0: best.t, x: best.x, y: best.y, ax: s.x, ay: s.y });
+    }
+    return out;
+  }
+  const segDist = (p, a, b) => { const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy, t = l2 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2)) : 0; return Math.hypot(p.x - (a.x + dx * t), p.y - (a.y + dy * t)); };
+  /** 화면 점에서 손잡이까지의 거리 — 고리는 고리 선까지 (닿은 자리의 각도 t도) */
+  function handleDist(h, p) {
+    let d = Math.hypot(h.x - p.x, h.y - p.y), t = h.t0;
+    if (h.kind === 'ring') h.poly.forEach((a, i) => { const e = segDist(p, a, h.poly[(i + 1) % h.poly.length]); if (e < d) { d = e; t = a.t; } });
+    return { d, t };
+  }
+  /** 손잡이 모드 단추: 직접 넣은 부재를 골랐을 때만 보임 */
+  function syncGz() {
+    const pad = st.box && st.box.querySelector('.ds-gz');
+    if (!pad) return;
+    const el = D().current(), id = UI().selected();
+    const on = active() && !st.empty && !!el && el.kind !== 'model' && App.ui.tool === 'dselect' && !!id && (el.parts || []).some((x) => x.id === id);
+    if (pad.hidden === on) pad.hidden = !on;
+    if (pad.dataset.now !== st.gz) { pad.dataset.now = st.gz; pad.querySelectorAll('[data-gz]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.gz === st.gz))); }
+  }
+  const GZ_HINT = {
+    size: '크기: 면의 주황 점을 끌어 늘이고 줄입니다 · ↕ 위아래로 · ↻ 돌리기 (점을 누르면 숫자로)',
+    move: '옮기기: X(빨강)·Y(초록)·Z(파랑) 화살표 끝 점을 끌면 그 방향으로만 옮깁니다 (누르면 거리를 숫자로)',
+    turn: '돌리기: X·Y·Z 고리를 끌면 그 축으로 돕니다 (5°씩 · 15°·90°에 붙음, 점을 누르면 각도로)',
+  };
+  function setGz(m, quiet = false) {
+    if (!GZ.includes(m)) return st.gz;
+    st.gz = m;
+    syncGz();
+    if (!quiet) App.ui.toast(GZ_HINT[m], 3200);
+    draw();
+    return st.gz;
+  }
   function hud() {
     const c = st.hud;
     if (!c) return;
@@ -335,7 +437,36 @@
       ctx.moveTo(h.x + ux * L - (ux * 6 - uy * 4), h.y + uy * L - (uy * 6 + ux * 4)); ctx.lineTo(h.x + ux * L, h.y + uy * L); ctx.lineTo(h.x + ux * L - (ux * 6 + uy * 4), h.y + uy * L - (uy * 6 - ux * 4));
       ctx.stroke();
     };
+    const letter = (h, col) => { // 색 점에 흰 축 글자
+      ctx.beginPath(); ctx.arc(h.x, h.y, R + 2, 0, Math.PI * 2); ctx.fillStyle = col; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#ffffff'; ctx.stroke();
+      ctx.fillStyle = '#ffffff'; ctx.font = `800 ${touch() ? 12 : 11}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(AXL[h.k], h.x, h.y + 0.5);
+    };
+    const g0 = st.drag && st.drag.started ? st.drag : null;
     hs.forEach((h) => {
+      if (h.kind === 'axis') { // 옮기기 화살표: 가운데에서 끝 점까지 색 선, 점 바깥에 화살촉
+        if (g0 && g0.kind === 'axis' && g0.h.k !== h.k) return; // 한 축을 끄는 동안은 그 축만
+        const col = AXC[h.k], ux = h.ux, uy = h.uy, A = R + 4, T = R + 12;
+        ctx.strokeStyle = col; ctx.lineCap = 'round'; ctx.lineWidth = touch() ? 3.5 : 3;
+        ctx.beginPath(); ctx.moveTo(h.ax, h.ay); ctx.lineTo(h.x - ux * (R + 2), h.y - uy * (R + 2)); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(h.x + ux * T, h.y + uy * T); ctx.lineTo(h.x + ux * A - uy * 6, h.y + uy * A + ux * 6); ctx.lineTo(h.x + ux * A + uy * 6, h.y + uy * A - ux * 6); ctx.closePath(); ctx.fillStyle = col; ctx.fill();
+        ctx.beginPath(); ctx.arc(h.ax, h.ay, 3.5, 0, Math.PI * 2); ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = '#495057'; ctx.stroke();
+        letter(h, col);
+        return;
+      }
+      if (h.kind === 'ring') { // 돌리기 고리: 뒤쪽 반은 옅게, 앞쪽 반은 진하게, 축 글자 점
+        if (g0 && g0.kind === 'ring' && g0.h.k !== h.k) return; // 한 고리를 돌리는 동안은 그 고리만
+        const col = AXC[h.k], P = h.poly, on = !!(g0 && g0.kind === 'ring');
+        ctx.lineCap = 'round'; ctx.strokeStyle = col;
+        for (const front of [false, true]) {
+          ctx.globalAlpha = front ? 1 : 0.35; ctx.lineWidth = (touch() ? 3.5 : 2.6) + (on ? 1.2 : 0);
+          ctx.beginPath();
+          P.forEach((a, i) => { const b = P[(i + 1) % P.length]; if (a.front === front || b.front === front) { ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); } });
+          ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+        letter(h, col);
+        return;
+      }
       if (h.kind === 'turn') { // ↻: 주황 점에 휜 화살 (옆으로 끌면 위에서 본 방향으로 돎)
         ctx.beginPath(); ctx.arc(h.x, h.y, R + 1, 0, Math.PI * 2); ctx.fillStyle = '#e8590c'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#ffffff'; ctx.stroke();
         const rr = R * 0.5, a1 = Math.PI * 0.35, ex = h.x + rr * Math.cos(a1), ey = h.y + rr * Math.sin(a1);
@@ -373,6 +504,7 @@
       ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x - w / 2, y - 11, w, 22, 6); else ctx.rect(x - w / 2, y - 11, w, 22); ctx.fill();
       ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(t, x, y);
     }
+    syncGz();
   }
 
   /* ── 고르기: 광선과 부재 상자(막대는 선분 둘레). 가까운 것부터 [{ q, t }] ── */
@@ -451,9 +583,10 @@
     const onSel = id ? list.find((x) => x.q.id === id) : null;
     // 1) 손잡이 — 고른 부재의 몸통 위에서는 점에 바로 닿았을 때만 (몸통은 끌어 옮기는 자리)
     const hs = handles(), R = onSel ? (touch() ? 15 : 10) : touch() ? 26 : 13;
-    let best = null, bd = R;
-    hs.forEach((h) => { const d = Math.hypot(h.x - p.x, h.y - p.y); if (d < bd) { bd = d; best = h; } });
+    let best = null, bd = R, bt = 0;
+    hs.forEach((h) => { const r0 = h.kind === 'ring' && !onSel ? (touch() ? 18 : 9) : R, m = handleDist(h, p); if (m.d < r0 && m.d < bd) { bd = m.d; best = h; bt = m.t; } }); // 고리는 선에 닿을 만큼 가까울 때만
     if (best && best.kind === 'turn') { const q = (el.parts || []).find((x) => x.id === id); if (q) st.drag = { kind: 'turn', h: best, el, q: clone(q), started: false }; return; } // 돌리기: 옆으로 끈 만큼
+    if (best && best.kind === 'ring') { const q = (el.parts || []).find((x) => x.id === id); if (q) st.drag = { kind: 'ring', h: best, el, q: clone(q), t: bt, started: false }; return; } // 고리: 그 축으로 돌림
     if (best) {
       const v = screenDir(best.p, best.n);
       if (!v) return;
@@ -547,6 +680,7 @@
   /** 각도 붙임 (그림과 같게): Alt면 1°씩, 아니면 5°씩 — 15°의 배수엔 2.5°, 90°의 배수엔 4° 안이면 붙음 */
   const snapDeg = (v, free) => { if (free) return Math.round(v); const r90 = Math.round(v / 90) * 90; if (Math.abs(v - r90) < 4) return r90; const r15 = Math.round(v / 15) * 15; return Math.abs(v - r15) < 2.5 ? r15 : Math.round(v / 5) * 5; };
   function dragHandle(g, p, free) {
+    if (g.kind === 'ring') { dragRing(g, p, free); return; }
     if (g.kind === 'turn') { // 위에서 본 방향으로 돌리기: 오른쪽으로 끌면 시계 방향 (1°에 2px)
       const el = D().current();
       if (!el) return;
@@ -562,7 +696,7 @@
     const el = D().current();
     if (!el) return;
     const step = free ? 1 : 10, tol = 9 / Math.sqrt(vv);
-    if (!g.started) { g.started = true; App.doc.begin(g.kind === 'size' ? '크기 바꾸기' : g.kind === 'lift' ? '부재 옮기기' : g.kind === 'end' ? '막대 늘이기' : '부재 크기 바꾸기'); }
+    if (!g.started) { g.started = true; App.doc.begin(g.kind === 'size' ? '크기 바꾸기' : g.kind === 'lift' || g.kind === 'axis' ? '부재 옮기기' : g.kind === 'end' ? '막대 늘이기' : '부재 크기 바꾸기'); }
     let text;
     if (g.kind === 'size') { // 값으로 만든 설계의 전체 폭·깊이·높이 (어느 쪽 면이든 바깥으로 끌면 커짐)
       const key = g.h.key, val = Math.max(key === 'T' ? 30 : 100, Math.min(30000, Math.round((g.v0 + amt) / 10) * 10));
@@ -576,6 +710,14 @@
       d = f != null ? d + f : Math.round((lo[2] + d) / step) * step - lo[2];
       setPart(el, q0.id, moved(q0, [0, 0, d]));
       text = `바닥에서 ${fmt(lo[2] + d)}`;
+    } else if (g.kind === 'axis') { // 옮기기 화살표: 그 축으로만 (10mm·다른 부재 면에 붙음, Alt는 1mm)
+      const q0 = g.q, k = g.h.k, { lo, hi } = extent(q0);
+      let d = amt;
+      const f = free ? null : faceSnap([lo[k] + d, hi[k] + d], facesOf(el, q0.id, k), tol);
+      d = f != null ? d + f : Math.round((lo[k] + d) / step) * step - lo[k];
+      const sh = [0, 0, 0]; sh[k] = d;
+      setPart(el, q0.id, moved(q0, sh));
+      text = k === 2 ? `바닥에서 ${fmt(lo[2] + d)} (${d >= 0 ? '+' : ''}${fmt(d)})` : `${AXW[k]}로 ${d >= 0 ? '+' : ''}${fmt(d)}`;
     } else if (g.kind === 'end') {
       const q0 = g.q, len0 = D().lenOf(q0), len = Math.max(10, Math.round((len0 + amt) / step) * step), u = q0.b.map((x, i) => (x - q0.a[i]) / len0);
       setPart(el, q0.id, g.h.end === 'b' ? { b: q0.a.map((x, i) => r1(x + u[i] * len)) } : { a: q0.b.map((x, i) => r1(x - u[i] * len)) });
@@ -593,6 +735,44 @@
     st.label = { text, x: p.x, y: p.y };
     busy();
     draw();
+  }
+  /** 고리를 끌어 돌리기: 손가락이 가리키는 곳을 고리 면(축에 직각, 부재 가운데를 지남)에 비춘 각도만큼.
+      고리가 많이 비스듬해 그 면을 가늠하기 어려우면 닿은 자리의 접선을 따라 끈 거리로 */
+  function dragRing(g, p, free) {
+    const el = D().current();
+    if (!el || !st.map) return;
+    const k = g.h.k, c = g.h.p, [ku, kv] = D().PLANE[POS[k]];
+    const ang = (x, y) => {
+      const R1 = rayD(x, y);
+      if (Math.abs(R1.d[k]) < 1e-9) return null;
+      const t = (c[k] - R1.o[k]) / R1.d[k];
+      return t > 0 ? Math.atan2(R1.o[kv] + R1.d[kv] * t - c[kv], R1.o[ku] + R1.d[ku] * t - c[ku]) : null;
+    };
+    if (!g.started) {
+      g.started = true;
+      App.doc.begin('부재 돌리기');
+      const vd = nrm(sub(st.map.back(basis().eye), c));
+      g.prev = Math.abs(vd[k]) > 0.3 ? ang(st.press.x, st.press.y) : null;
+      g.acc = 0;
+      if (g.prev == null) { // 접선: 고리의 닿은 자리에서 각도가 커지는 쪽 (화면 방향)
+        const P = c.slice(), T = [0, 0, 0];
+        P[ku] += g.h.rmm * Math.cos(g.t); P[kv] += g.h.rmm * Math.sin(g.t);
+        T[ku] = -Math.sin(g.t); T[kv] = Math.cos(g.t);
+        const a = project(st.map(P)), b = project(st.map(P.map((v, i) => v + T[i] * 100)));
+        const l = a && b ? Math.hypot(b.x - a.x, b.y - a.y) : 0;
+        g.tan = l > 1e-6 ? { x: (b.x - a.x) / l, y: (b.y - a.y) / l } : null;
+      }
+    }
+    let raw;
+    if (g.prev != null) {
+      const a = ang(p.x, p.y);
+      if (a != null) { g.acc += Math.atan2(Math.sin(a - g.prev), Math.cos(a - g.prev)); g.prev = a; }
+      raw = (g.acc * 180) / Math.PI;
+    } else raw = g.tan ? ((((p.x - st.press.x) * g.tan.x + (p.y - st.press.y) * g.tan.y) / g.h.rpx) * 180) / Math.PI : 0;
+    const deg = snapDeg(raw, free), next = D().rotateBy(g.q, POS[k], deg);
+    App.doc.update(el.id, { parts: (el.parts || []).map((x) => (x.id === g.q.id ? { ...g.q, ...next } : x)) });
+    st.label = { text: deg ? `${RING_FROM[k]} 보고 ${deg > 0 ? '+' : ''}${deg}° 돌림 (${AXL[k]}축)` : '그대로', x: p.x, y: p.y };
+    busy(); draw();
   }
   /** 고른 부재를 끌어 옮김: 비스듬히·위에서 보면 바닥과 나란한 면을 따라(X·Y), 옆에서 보면 마주 보는 세로 면을 따라(좌우·위아래) */
   function dragMove(g, p, free) {
@@ -633,8 +813,12 @@
     if (!el) return;
     if (h.kind === 'size') { const B = D().build(el); UI().editDim({ key: 'param', k: h.key, v: [B.size.w, B.size.d, B.size.h][h.k] }); return; }
     if (h.kind === 'turn') { await UI().tiltPart('iso'); draw(); return; } // 돌리기 점을 누름: 돌리기 창 (위에서 보고)
+    if (h.kind === 'ring') { await UI().tiltPart(RING_VIEW[h.k]); draw(); return; } // 고리 점을 누름: 그 축으로 돌리는 창
     const q = g.q, id = q.id;
-    if (h.kind === 'lift') {
+    if (h.kind === 'axis') { // 화살표 끝 점을 누름: 그 방향으로 옮길 거리
+      const k = h.k, v = await UI().askNumber(`${AXW[k]}(${AXL[k]})로 옮기기`, 0, `+는 화살표 쪽, −는 반대쪽입니다 (mm). 300-18 처럼 셈도 됩니다.`);
+      if (v) { const sh = [0, 0, 0]; sh[k] = v; UI().setPart(id, moved(q, sh), '부재 옮기기'); }
+    } else if (h.kind === 'lift') {
       const { lo } = extent(q), v = await UI().askNumber('바닥에서 높이', lo[2], '부재의 아래쪽이 바닥에서 떨어진 높이입니다. 1200-36 처럼 셈도 됩니다.');
       if (v != null) UI().setPart(id, moved(q, [0, 0, v - lo[2]]), '부재 옮기기');
     } else if (h.kind === 'end') {
@@ -693,7 +877,7 @@
   function init() {
     st.box = document.getElementById('ds3dView');
     if (!st.box) return;
-    st.box.addEventListener('pointerdown', (e) => { if (e.target.closest('.ds-dir')) return; openDirs(false); onDown(e); });
+    st.box.addEventListener('pointerdown', (e) => { if (e.target.closest('.ds-dir, .ds-gz')) return; openDirs(false); onDown(e); });
     st.box.addEventListener('pointermove', onMove);
     st.box.addEventListener('pointerup', onUp);
     st.box.addEventListener('pointercancel', onCancel);
@@ -706,11 +890,15 @@
       setDir(b.dataset.dir);
       openDirs(false); // 골랐으면 다시 접음
     });
+    const gz = st.box.querySelector('.ds-gz');
+    if (gz) gz.addEventListener('click', (e) => { const b = e.target.closest('[data-gz]'); if (b) setGz(b.dataset.gz); });
     window.addEventListener('resize', () => { if (active()) { placeDirs(); draw(); } });
   }
 
   App.design3d = {
     init, sync, active, setDir, fit, axes, pickAt, pickAll, handles,
+    /** 고른 부재의 손잡이 모드: 'size'(면 점·↕·↻) · 'move'(X·Y·Z 화살표) · 'turn'(X·Y·Z 고리). 인자 없이 부르면 지금 모드 */
+    gizmo: (m, quiet = true) => (m ? setGz(m, quiet) : st.gz),
     /** 부재가 바뀌었을 수 있음: 다음 그림 때 장면을 새로 */
     kick() { if (active()) draw(); },
     /** 보이는 칸이 바뀜(서랍·창 크기): 손으로 확대·이동하지 않았으면 다시 맞춤 */

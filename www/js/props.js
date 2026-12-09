@@ -11,6 +11,15 @@
 
   const wallOf = (el) => App.doc.get(el.wallId);
   const geomOf = (el) => App.model.openingGeom(el);
+  /** 인테리어·조감도의 벽에서 설계로 이어 가기: 이 도면 이름의 설계 도면(‘○○ 설계’)을 열거나 만들어 거기서 fn(그 이름).
+      도면은 모드마다 따로라서 설계물은 설계 도면에 들어감 */
+  function toDesign(fn) {
+    const p = App.projects && App.projects.current;
+    const name = `${p ? p.name : '현장'} 설계`;
+    App.projects.openNamed('design', name).then((ok) => {
+      if (ok && App.modes.is('design')) fn(App.projects.current ? App.projects.current.name : name);
+    }).catch((e) => { console.error(e); App.ui.toast('설계 도면을 열지 못했습니다.'); });
+  }
 
   /** 같은 벽의 다른 문·창문과 겹치는지 (가운데 c, 폭 width 기준) */
   function overlaps(el, c, width) {
@@ -1584,20 +1593,22 @@
           const L = Math.round(G.dist(w.start, w.end)), Hh = Math.round(w.height || App.settings.wallHeight || 2400), Tt = Math.max(60, Math.round(w.thickness || 120));
           const ops = L >= 1500 ? [{ t: 'pass', w: Math.min(900, Math.round(L * 0.4)), h: Math.min(2100, Hh - 250), s: 0, head: 'round' }]
             : [{ t: 'niche', w: Math.max(200, Math.min(450, Math.round(L * 0.4))), h: Math.max(300, Math.min(900, Hh - 1300)), s: 1000, head: 'round' }];
-          App.modes.set('design', true);
-          App.designUI.add('archwall', { W: L, H: Hh, T: Tt, ops }, `벽 ${L.toLocaleString('ko-KR')} 아치`);
-          App.plan.fitToContent();
-          App.ui.toast('이 벽 크기로 아치 벽 설계를 만들었습니다. 개구부를 고친 뒤 ‘사물로 등록 → 인테리어에 놓기’로 그 자리에 놓으세요.');
+          toDesign((where) => {
+            App.designUI.add('archwall', { W: L, H: Hh, T: Tt, ops }, `벽 ${L.toLocaleString('ko-KR')} 아치`);
+            App.plan.fitToContent();
+            App.ui.toast(`이 벽 크기로 아치 벽 설계를 만들었습니다 (설계 도면 ‘${where}’). 개구부를 고친 뒤 ‘사물로 등록 → 인테리어에 놓기’로 그 자리에 놓으세요.`);
+          });
           break;
         }
         case 'wall-art': { // 이 벽 길이·높이로 아트월 설계를 만들고 설계 모드로 (벽 앞에 덧대는 틀 + 바탕판 + 마감)
           const w = els[0];
           if (!w || !App.designUI) break;
           const L = Math.round(G.dist(w.start, w.end)), Hh = Math.round(w.height || App.settings.wallHeight || 2400);
-          App.modes.set('design', true);
-          App.designUI.add('artwall', { W: Math.max(600, L), H: Hh, T: 39 }, `벽 ${L.toLocaleString('ko-KR')} 아트월`);
-          App.plan.fitToContent();
-          App.ui.toast('이 벽 크기로 아트월 설계를 만들었습니다. 속성의 ‘구역(마감)’에서 템바·웨인스코팅·타일을 고르고 ‘개구부·선반’에서 니치·TV 자리를 넣으세요.');
+          toDesign((where) => {
+            App.designUI.add('artwall', { W: Math.max(600, L), H: Hh, T: 39 }, `벽 ${L.toLocaleString('ko-KR')} 아트월`);
+            App.plan.fitToContent();
+            App.ui.toast(`이 벽 크기로 아트월 설계를 만들었습니다 (설계 도면 ‘${where}’). 속성의 ‘구역(마감)’에서 템바·웨인스코팅·타일을 고르고 ‘개구부·선반’에서 니치·TV 자리를 넣으세요.`);
+          });
           break;
         }
         case 'wall-image':

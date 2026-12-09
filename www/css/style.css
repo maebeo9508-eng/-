@@ -771,7 +771,6 @@ button { font: inherit; color: inherit; }
 .route-head small { color: var(--fg-muted); }
 .route-issue { text-align: left; border-color: #f0b4b4; }
 .route-issue.is-blocked { color: #c92a2a; font-weight: 700; }
-.seg-mode { margin: 4px 0 10px; }
 
 /* ── 속성·집계 패널 ─────────────────────── */
 .panel {
@@ -1770,6 +1769,50 @@ body:has(> .view3d:not([hidden])) .toast { bottom: auto; top: 36%; }
 .ds-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .ds-rot .btn { flex: 1 1 0; min-width: 0; padding: 0 4px; font-size: 12.5px; white-space: nowrap; }
 #dsPart, #dsInfo { display: flex; flex-direction: column; gap: 10px; }
+/* 3.14 속성 칸: 맨 위 단추 줄(3D 보기 · 설계도면 PDF · 사물로 등록), 서랍(비슷한 것끼리 묶어 열고 닫음) */
+.ds-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.ds-acts .btn { flex: 1 1 auto; min-width: 0; padding: 0 10px; white-space: nowrap; }
+.ds-acts .ds-act-3d { flex: 1.4 1 auto; gap: 6px; font-weight: 800; }
+.ds-secs { display: flex; flex-direction: column; gap: 6px; }
+.ds-sec { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.ds-sec[open] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent-soft); }
+.ds-sec-head { display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 6px 12px; cursor: pointer; list-style: none; user-select: none; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+.ds-sec-head::-webkit-details-marker { display: none; }
+.ds-sec-head::after { content: ''; flex: none; width: 8px; height: 8px; margin-left: 2px; border-right: 2px solid var(--fg-muted); border-bottom: 2px solid var(--fg-muted); transform: rotate(45deg) translate(-2px, -2px); transition: transform 0.15s; }
+.ds-sec[open] > .ds-sec-head::after { transform: rotate(225deg) translate(-2px, -2px); }
+.ds-sec-t { flex: none; font-size: 14px; font-weight: 800; }
+.ds-sec-sum { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; font-size: 12px; color: var(--fg-muted); }
+.ds-sec[open] > .ds-sec-head .ds-sec-sum { visibility: hidden; }
+.ds-sec-body { display: flex; flex-direction: column; gap: 10px; padding: 2px 12px 12px; }
+.ds-sec-body .ds-list { padding: 0; border: 0; background: transparent; }
+.ds-li-hint { margin: 0; }
+/* 고른 부재의 편집 칸: ‹ 설계 전체 · 부재 이름과 크기 */
+.ds-props.is-part { padding-top: 2px; }
+.ds-ph { display: flex; align-items: center; gap: 10px; }
+.ds-back { flex: none; gap: 2px; padding: 0 10px 0 6px; font-weight: 700; }
+.ds-back-i { font-size: 20px; line-height: 1; margin-top: -2px; }
+.ds-ph-t { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.ds-ph-k { font-size: 11.5px; font-weight: 700; color: var(--accent); }
+.ds-ph-t b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; }
+.ds-ph-t small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--fg-muted); }
+.ds-nudge { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.ds-nudge .btn { min-width: 0; padding: 0 6px; white-space: nowrap; }
+.ds-nudge .ds-nudge-step { grid-column: 1 / -1; font-weight: 700; color: var(--accent); }
+.ds-part-foot { display: flex; flex-wrap: wrap; gap: 8px; }
+.ds-part-foot .btn { flex: 1 1 auto; }
+@keyframes ds-flash { from { background: var(--accent-soft); box-shadow: 0 0 0 3px var(--accent-soft); } to { background: transparent; box-shadow: 0 0 0 3px transparent; } }
+.is-flash { animation: ds-flash 0.9s ease-out; border-radius: 12px; }
+/* 빠른 막대의 ‘편집’ 단추: 연필 + 편집 / 부재 이름 · 크기 */
+.ds-quick .btn.ds-q-edit { flex-direction: row; align-items: center; gap: 5px; padding: 2px 8px 2px 7px; }
+.ds-q-edit .ico { flex: none; color: var(--accent); }
+.ds-q-et { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; line-height: 1.15; }
+.ds-q-et b, .ds-q-et small { max-width: 108px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* 막대가 한 줄 더 늘지 않게 */
+.ds-q-nm { font-weight: 600; }
+.ds-q-nm2 { display: none; }
+/* 휴대폰(좁은 막대): ‘편집’ 두 글자는 늘 보이게 — 이름은 아랫줄, 크기는 숨김 */
+.ds-quick.is-compact .btn.ds-q-edit { min-width: 66px; padding: 2px 6px; gap: 4px; }
+.ds-quick.is-compact .ds-q-edit .ds-q-nm, .ds-quick.is-compact .ds-q-edit #dsQSize { display: none; }
+.ds-quick.is-compact .ds-q-edit .ds-q-nm2 { display: block; }
 /* 설계: 칸·모듈 목록 (종류·폭·위쪽, 차례 바꾸기·지우기) */
 .ds-list { display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2, #f6f7f8); }
 .ds-list .field-group-label { margin: 0 0 2px; }
@@ -1937,6 +1980,16 @@ tr.is-warn th, tr.is-warn td { color: #b45309; }
 }
 .ds-dir .btn { min-height: 34px; min-width: 46px; padding: 0 8px; font-size: 12.5px; font-weight: 700; white-space: nowrap; }
 .ds-dir .btn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+/* 3D: 고른 부재의 손잡이 모드 (크기 · 옮기기 · 돌리기) — 왼쪽 가운데에 세로로, 직접 넣은 부재를 골랐을 때만 */
+.ds-gz {
+  position: absolute; left: 12px; top: 50%; transform: translateY(-50%); z-index: 2; display: flex; flex-direction: column; gap: 4px; padding: 5px;
+  border: 1px solid var(--line); border-radius: 14px; background: var(--surface); box-shadow: var(--shadow); touch-action: manipulation;
+}
+.ds-gz[hidden] { display: none; }
+.ds-gz .btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 56px; min-height: 50px; padding: 5px 6px; font-size: 11.5px; font-weight: 700; line-height: 1.1; white-space: nowrap; }
+.ds-gz .btn .ico { width: 20px; height: 20px; }
+.ds-gz .btn[aria-checked="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+@media (max-height: 520px) { .ds-gz { gap: 3px; padding: 4px; } .ds-gz .btn { min-height: 40px; min-width: 50px; padding: 3px 4px; } .ds-gz .btn .ico { width: 17px; height: 17px; } }
 @media (max-height: 520px) and (min-width: 769px) { .ds-dir { gap: 3px; padding: 4px; } .ds-dir .btn { min-height: 30px; min-width: 40px; padding: 0 6px; font-size: 12px; } }
 
 /* 속성 칸: 모양 고치기 단추 (좁은 칸에서도 글자가 꺾이지 않게) */
@@ -1992,8 +2045,7 @@ tr.is-warn th, tr.is-warn td { color: #b45309; }
   .ds-menu-item[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
   .ds-menu-new { justify-content: center; border: 1px dashed var(--line); color: var(--accent); font-weight: 700; }
   .ds-menu-head { padding: 2px 2px 0; font-size: 11.5px; font-weight: 700; color: var(--fg-muted); }
-  /* ‘3D 보기’(큰 3D 창)는 메뉴 안으로 — 오른쪽 아래에는 화면 맞춤만 */
-  :root[data-mode="design"] .fab-3d { display: none; }
+  /* ‘3D 보기’(큰 3D 창)는 다른 모드처럼 오른쪽 아래 화면 맞춤 옆에 (3.14 — 메뉴 안에 있어 찾기 힘들었음) */
   /* 설계도면에는 치수가 있어 축척 막대를 빼고, 그 자리까지 빠른 막대를 내려 도면을 크게 */
   :root[data-mode="design"] .hud { display: none; }
   .ds-quick { left: 8px; right: 66px; bottom: calc(var(--sheet-h, 0px) + 8px); transform: none; width: auto; max-width: none; }
@@ -2027,11 +2079,21 @@ tr.is-warn th, tr.is-warn td { color: #b45309; }
   .ds-dir [data-dir="cw"], .ds-dir [data-dir="ccw"], .ds-dir [data-dir="fit"] { display: none; }
   .ds-dir [data-dir="front"] { order: 1; } .ds-dir [data-dir="right"] { order: 2; } .ds-dir [data-dir="back"] { order: 3; }
   .ds-dir [data-dir="left"] { order: 4; } .ds-dir [data-dir="top"] { order: 5; } .ds-dir [data-dir="iso"] { order: 6; }
+  /* 손잡이 모드 단추: 좁게 (도면을 덜 가리게) */
+  .ds-gz { left: 6px; gap: 3px; padding: 3px; border-radius: 12px; }
+  .ds-gz .btn { min-width: 46px; min-height: 46px; padding: 3px 2px; font-size: 10.5px; }
+  .ds-gz .btn .ico { width: 18px; height: 18px; }
 }
 @media (max-width: 380px) {
   .ds-quick.is-compact .btn { padding: 0 8px; }
   .ds-quick.is-compact[data-state="add"] .ds-q-row { gap: 3px; flex-wrap: nowrap; }
   .ds-quick.is-compact[data-state="add"] .btn { padding: 0 4px; font-size: 12.5px; }
+}
+@media (max-width: 340px) { /* 아주 좁은 폰: ‘더보기’까지 한 줄에 — 편집 단추는 연필 없이 */
+  .ds-quick.is-compact .ds-q-row { gap: 4px; }
+  .ds-quick.is-compact .btn { padding: 0 6px; font-size: 13px; }
+  .ds-quick.is-compact .btn.ds-q-edit { min-width: 0; padding: 2px 6px; }
+  .ds-quick.is-compact .ds-q-edit .ico { display: none; }
 }
 
 /* ── 3.9: 휴대폰 — 막대를 접어 두고 필요할 때만 열기 ─────────

@@ -1,5 +1,7 @@
 /* 프로젝트(도면) 저장: 고친 뒤 1초 지나면 이 기기에 자동 저장, 새로 열어도 그대로.
    여러 도면을 목록으로 관리하고, JSON 파일로 백업·불러오기, 새 도면은 템플릿에서 시작.
+   도면은 모드(인테리어·조감도·설계)마다 따로: 목록·새 도면·삭제는 지금 모드의 도면만 다루고,
+   모드를 바꾸면 그 모드에서 마지막에 연 도면이 열림 (3.14부터. 예전에 한 도면에 같이 있던 설계와 평면은 처음 열 때 둘로 나눔)
    저장 데이터에는 구조 버전(dataVersion)을 넣어 나중에 구조가 바뀌어도 읽을 수 있게 함 */
 (function () {
   'use strict';
@@ -13,7 +15,13 @@
   const KEY_INDEX = 'hjdm.projects';
   const KEY_CURRENT = 'hjdm.current';
   const keyOf = (id) => `hjdm.p.${id}`;
+  const KEY_LAST = 'hjdm.lastByMode'; // 모드마다 마지막에 연 도면 { interior, event, design }
+  const KEY_SPLIT = 'hjdm.modesplit';  // 예전 도면 나누기를 마쳤는지
   const NAME_MAX = 40;
+  const BLANK = { interior: 'blank', event: 'event-blank', design: 'design-blank' }; // 모드마다 빈 도면
+  const NAME_WORD = { interior: '현장', event: '행사장', design: '설계' };           // 새 도면 이름: 현장 1, 행사장 1, 설계 1
+  const LIST_TITLE = { interior: '인테리어 도면', event: '조감도 (행사장)', design: '설계 도면' };
+  const modeOf = (p) => (p && BLANK[p.mode] ? p.mode : 'interior');
 
   let current = null;       // { id, name, createdAt }
   let timer = 0;
@@ -33,6 +41,25 @@
     return Array.isArray(list) ? list.filter((p) => p && p.id) : [];
   };
   const drawnCount = (elements) => elements.filter((e) => App.model.TYPES[e.type] && !App.model.TYPES[e.type].catalog).length;
+  const inMode = (mode) => index().filter((p) => modeOf(p) === mode);
+  /** 목록에 적는 것: 이름·시각·그린 것 수·쓰는 밑그림·이미지·사물·모드 */
+  const entryOf = (base, data) => ({
+    id: base.id, name: base.name, createdAt: base.createdAt, updatedAt: data.savedAt,
+    count: drawnCount(data.elements),
+    designs: data.elements.filter((e) => e && e.type === 'design').length,
+    underlays: [...new Set(data.elements.filter((e) => e && e.type === 'underlay').map((e) => e.dataId))],
+    images: [...App.images.used(data.elements)],
+    objs: App.library ? [...App.library.used(data.elements, (data.current || {}).objs)] : [],
+    mode: modeOf(data.current),
+  });
+  /** 이 모드에서 마지막에 연 도면 (모드를 바꿀 때 그 도면을 엶) */
+  function rememberLast(id, mode) {
+    const old = S().read(KEY_LAST);
+    const map = old && typeof old === 'object' && !Array.isArray(old) ? old : {};
+    if (map[mode] === id) return;
+    map[mode] = id;
+    S().write(KEY_LAST, map);
+  }
   const timeText = (iso) => {
     const d = new Date(iso);
     return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -125,16 +152,10 @@
     const ok = S().write(keyOf(current.id), data);
     if (ok) {
       const list = index().filter((p) => p.id !== current.id);
-      list.unshift({
-        id: current.id, name: current.name, createdAt: current.createdAt, updatedAt: data.savedAt,
-        count: drawnCount(data.elements),
-        underlays: [...new Set(data.elements.filter((e) => e.type === 'underlay').map((e) => e.dataId))],
-        images: [...App.images.used(data.elements)],
-        objs: App.library ? [...App.library.used(data.elements, data.current.objs)] : [],
-        mode: data.current.mode,
-      });
+      list.unshift(entryOf(current, data));
       S().write(KEY_INDEX, list);
       S().write(KEY_CURRENT, current.id);
+      rememberLast(current.id, modeOf(data.current));
       warned = false;
       lastSaved = data.savedAt;
       savedVersion = App.doc.version;
@@ -208,7 +229,7 @@
         const copy = { ...data, id: newId(), name: `${current.name} (이 창)`.slice(0, NAME_MAX), createdAt: new Date().toISOString() };
         if (S().write(keyOf(copy.id), copy)) {
           const list = index();
-          list.unshift({ id: copy.id, name: copy.name, createdAt: copy.createdAt, updatedAt: copy.savedAt, count: drawnCount(copy.elements), underlays: [...new Set(copy.elements.filter((e) => e.type === 'underlay').map((e) => e.dataId))], images: [...App.images.used(copy.elements)], objs: App.library ? [...App.library.used(copy.elements, copy.current.objs)] : [], mode: copy.current.mode });
+          list.unshift(entryOf(copy, copy));
           S().write(KEY_INDEX, list);
           conflicted = false;
           current = null;
@@ -280,7 +301,87 @@
     const meta = index().find((p) => p.id === id) || {};
     await apply(data, { id, name: meta.name || data.name || '이름 없는 도면', createdAt: meta.createdAt || data.createdAt });
     S().write(KEY_CURRENT, id);
+    rememberLast(id, App.modes.get());
     return true;
+  }
+
+  /** 모드 바꾸기 = 그 모드의 도면으로: 그 모드에서 마지막에 연 도면 (없으면 가장 최근 것, 그것도 없으면 빈 도면을 만듦).
+      바꿨으면 true, 다른 창과 엇갈린 고친 내용이 있어 못 바꿨으면 false */
+  async function switchMode(mode) {
+    const m = BLANK[mode] ? mode : 'interior';
+    if (current && App.modes.get() === m) return true;
+    if (!flush()) return false;
+    const map = S().read(KEY_LAST) || {};
+    const list = inMode(m);
+    const target = list.find((p) => p.id === map[m]) || list[0];
+    if (target) {
+      try { if (await open(target.id)) return true; } catch (e) { console.error(e); }
+    }
+    return !!(await create(defaultName(m), BLANK[m]));
+  }
+  /** 이 모드에서 이 이름의 도면을 열고, 없으면 빈 도면으로 만듦 (인테리어 벽 → 설계 아트월처럼 다른 모드로 이어 갈 때) */
+  async function openNamed(mode, name) {
+    const m = BLANK[mode] ? mode : 'interior';
+    if (!flush()) return false;
+    const p = inMode(m).find((x) => x.name === name.slice(0, NAME_MAX));
+    if (p) {
+      try { if (await open(p.id)) return true; } catch (e) { console.error(e); }
+    }
+    return !!(await create(name, BLANK[m]));
+  }
+
+  /** 설계물과 평면(벽·방·물건)이 한 도면에 같이 있으면 둘로 나눔 (3.13까지는 세 모드가 한 도면을 같이 썼음).
+      돌려주는 것: [{ data, mode }] — 첫 번째가 원래 모드 쪽. 나눌 것이 없으면 하나 (모드만 내용에 맞춤) */
+  function splitData(data) {
+    const TYPES = App.model.TYPES;
+    const all = Array.isArray(data.elements) ? data.elements : [];
+    const els = all.filter((e) => e && TYPES[e.type]);
+    const unknown = all.filter((e) => !(e && TYPES[e.type])); // 더 새 앱이 쓴 항목: 원래 쪽에 그대로
+    const des = els.filter((e) => e.type === 'design');
+    const flat = els.filter((e) => e.type !== 'design' && !TYPES[e.type].catalog);
+    const cur = data.current && typeof data.current === 'object' ? data.current : {};
+    const saved = BLANK[cur.mode] ? cur.mode : null;
+    const flatMode = saved && saved !== 'design' ? saved : App.modes.infer(null, els);
+    if (!des.length || !flat.length) {
+      const mode = des.length ? 'design' : flat.length ? flatMode : saved || 'interior';
+      return [{ data: cur.mode === mode ? data : { ...data, current: { ...cur, mode } }, mode }];
+    }
+    const catalog = els.filter((e) => e.type !== 'design' && TYPES[e.type].catalog);
+    const d = { data: { ...data, elements: [...catalog, ...des], current: { ...cur, mode: 'design' } }, mode: 'design' };
+    const f = { data: { ...data, elements: els.filter((e) => e.type !== 'design'), current: { ...cur, mode: flatMode } }, mode: flatMode };
+    const parts = saved === 'design' ? [d, f] : [f, d];
+    parts[0].data.elements = [...parts[0].data.elements, ...unknown];
+    delete parts[1].data.view; // 나눈 쪽은 처음 열 때 화면 맞춤
+    return parts;
+  }
+  const splitName = (name, mode) => `${name} (${mode === 'design' ? '설계' : mode === 'event' ? '조감도' : '인테리어'})`.slice(0, NAME_MAX);
+
+  /** 처음 한 번: 예전 도면 가운데 설계와 평면이 같이 있는 것을 모드별 두 도면으로 나누고, 목록의 모드를 내용에 맞춤.
+      나눈 도면 수를 돌려줌. 저장 공간이 모자라 못 나눈 것은 그대로 두고 다음에 다시 */
+  function splitOld() {
+    if (S().read(KEY_SPLIT)) return 0;
+    let made = 0, done = true;
+    const out = [];
+    for (const p of index()) {
+      const data = S().read(keyOf(p.id));
+      if (!data || !Array.isArray(data.elements)) { out.push(p); continue; }
+      const parts = splitData(data);
+      if (parts.length === 1) {
+        if (parts[0].data !== data && !S().write(keyOf(p.id), parts[0].data)) { out.push(p); done = false; continue; }
+        out.push({ ...p, mode: parts[0].mode, designs: parts[0].data.elements.filter((e) => e && e.type === 'design').length });
+        continue;
+      }
+      const now = new Date().toISOString();
+      const other = { ...parts[1].data, id: newId(), name: splitName(p.name, parts[1].mode), createdAt: now, savedAt: now };
+      if (!S().write(keyOf(other.id), other)) { out.push(p); done = false; continue; }
+      if (!S().write(keyOf(p.id), parts[0].data)) { S().remove(keyOf(other.id)); out.push(p); done = false; continue; }
+      out.push({ ...entryOf(p, parts[0].data), updatedAt: p.updatedAt || parts[0].data.savedAt });
+      out.push(entryOf(other, other));
+      made++;
+    }
+    S().write(KEY_INDEX, out);
+    if (done) S().write(KEY_SPLIT, 1);
+    return made;
   }
 
   /* ── 템플릿 ── */
@@ -951,9 +1052,18 @@
     let name = String(data.name || file.name.replace(/\.json$/i, '')).slice(0, NAME_MAX);
     if (names.has(name)) name = `${name} (불러옴)`.slice(0, NAME_MAX);
     const meta = { id: newId(), name, createdAt: data.createdAt || new Date().toISOString() };
-    const m = await apply(data, meta);
+    // 예전 앱의 백업에 설계와 평면이 같이 있으면 모드별 두 도면으로 (설계 쪽은 따로 저장해 두고, 원래 모드 쪽을 엶)
+    const parts = splitData(data);
+    let extra = null;
+    if (parts[1]) {
+      const now = new Date().toISOString();
+      extra = { ...parts[1].data, id: newId(), name: splitName(name, parts[1].mode), createdAt: now, savedAt: now };
+      if (S().write(keyOf(extra.id), extra)) S().write(KEY_INDEX, [entryOf(extra, extra), ...index()]);
+      else extra = null;
+    }
+    const m = await apply(parts[0].data, meta);
     saveNow();
-    App.ui.toast(`‘${name}’ 도면을 열었습니다.${lost ? ' 밑그림·이미지 일부는 이 기기에 저장하지 못했습니다.' : ''}`);
+    App.ui.toast(`‘${name}’ 도면을 열었습니다.${extra ? ` 함께 있던 ${parts[1].mode === 'design' ? '설계' : '평면'}는 ${App.modes.LIST.find((x) => x.id === parts[1].mode).label} 모드의 ‘${extra.name}’로 따로 넣었습니다.` : ''}${lost ? ' 밑그림·이미지 일부는 이 기기에 저장하지 못했습니다.' : ''}`, 6500);
     if (m.newer) App.ui.toast('더 새 버전의 앱에서 만든 파일입니다. 일부 항목이 빠졌을 수 있습니다.');
     return meta.id;
   }
@@ -991,6 +1101,7 @@
     return copy.id;
   }
 
+  /** 이 도면 하나만 지움 (다른 모드의 도면은 그대로). 지금 연 도면이면 같은 모드의 다른 도면을 엶 (없으면 빈 도면) */
   async function remove(id) {
     S().remove(keyOf(id));
     const list = index().filter((p) => p.id !== id);
@@ -1001,8 +1112,11 @@
       clearTimeout(timer);
       timer = 0;
       current = null;
-      if (list.length) await open(list[0].id);
-      else await create('새 도면', 'blank');
+      const mode = App.modes.get();
+      const next = list.find((p) => modeOf(p) === mode);
+      let ok = false;
+      if (next) { try { ok = await open(next.id); } catch (e) { console.error(e); } }
+      if (!ok) await create(defaultName(mode), BLANK[mode]);
     }
     cleanupBlobs();
   }
@@ -1042,40 +1156,30 @@
   };
 
   /* ── 화면: 새 도면, 도면 목록 ── */
-  function defaultName() {
+  function defaultName(mode = App.modes.get()) {
     const names = new Set(index().map((p) => p.name));
-    for (let i = 1; ; i++) if (!names.has(`현장 ${i}`)) return `현장 ${i}`;
+    const w = NAME_WORD[mode] || '현장';
+    for (let i = 1; ; i++) if (!names.has(`${w} ${i}`)) return `${w} ${i}`;
   }
 
   async function newDialog() {
-    // 지금 쓰는 모드의 템플릿부터 보여 줌. 위쪽에서 모드를 바꿀 수 있음
-    let mode = App.modes.get();
-    let pick = TEMPLATES.find((t) => t.mode === mode).id;
-    const tplHtml = () => TEMPLATES.filter((t) => t.mode === mode).map((t) => `<button type="button" class="tpl" role="radio" data-tpl="${t.id}" aria-checked="${t.id === pick}">
-      <b>${t.name}</b><small>${t.desc}</small></button>`).join('');
+    // 지금 모드의 새 도면만 (다른 모드의 도면은 그 모드로 바꾼 뒤 만듦)
+    const mode = App.modes.get();
+    const tpls = TEMPLATES.filter((t) => t.mode === mode);
+    let pick = tpls[0].id;
     const r = await App.ui.dialog({
-      title: '새 도면',
+      title: `새 ${LIST_TITLE[mode]}`,
       html: `
         <div class="field">
           <label class="field-label" for="d-pname">이름</label>
-          <div class="field-box"><input id="d-pname" type="text" maxlength="${NAME_MAX}" autocomplete="off" value="${esc(defaultName())}"></div>
+          <div class="field-box"><input id="d-pname" type="text" maxlength="${NAME_MAX}" autocomplete="off" value="${esc(defaultName(mode))}"></div>
         </div>
-        <div class="seg seg-mode" role="tablist" aria-label="모드">
-          ${App.modes.LIST.map((m) => `<button type="button" class="seg-btn" role="tab" data-newmode="${m.id}" aria-selected="${m.id === mode}">${m.title}</button>`).join('')}
-        </div>
-        <div class="tpl-list" role="radiogroup" aria-label="시작 모양">${tplHtml()}</div>
-        <p class="props-meta">지금 도면은 자동 저장되어 ‘도면 목록’에 남습니다. 모드는 나중에 화면 왼쪽 위에서 바꿀 수 있습니다.</p>`,
+        <div class="tpl-list" role="radiogroup" aria-label="시작 모양">${tpls.map((t) => `<button type="button" class="tpl" role="radio" data-tpl="${t.id}" aria-checked="${t.id === pick}">
+          <b>${t.name}</b><small>${t.desc}</small></button>`).join('')}</div>
+        <p class="props-meta">지금 도면은 자동 저장되어 ${App.modes.def().label} 도면 목록에 남습니다. ${App.modes.LIST.filter((m) => m.id !== mode).map((m) => m.label).join('·')} 도면은 그 모드에서 따로 만듭니다.</p>`,
       actions: [{ id: 'cancel', label: '취소' }, { id: 'ok', label: '만들기', primary: true }],
       onOpen(body) {
         body.addEventListener('click', (e) => {
-          const m = e.target.closest('[data-newmode]');
-          if (m) {
-            mode = m.dataset.newmode;
-            pick = TEMPLATES.find((t) => t.mode === mode).id;
-            body.querySelectorAll('[data-newmode]').forEach((x) => x.setAttribute('aria-selected', String(x === m)));
-            body.querySelector('.tpl-list').innerHTML = tplHtml();
-            return;
-          }
           const b = e.target.closest('[data-tpl]');
           if (!b) return;
           pick = b.dataset.tpl;
@@ -1084,7 +1188,7 @@
       },
     });
     if (r.id !== 'ok') return;
-    const name = r.body.querySelector('#d-pname').value.trim() || defaultName();
+    const name = r.body.querySelector('#d-pname').value.trim() || defaultName(mode);
     if (pick === 'auto') {
       // 자동 배치: 종류·크기·인원을 물어보고 만듦
       const params = await App.wizard.dialog(name);
@@ -1102,14 +1206,16 @@
 
   function listHtml() {
     if (current) flush(); // 고친 게 있을 때만 저장 (열어 보기만 한 도면이 맨 위로 올라가지 않게)
-    const list = index();
+    const mode = App.modes.get(), all = index();
+    const list = all.filter((p) => modeOf(p) === mode);
+    const others = App.modes.LIST.filter((m) => m.id !== mode).map((m) => [m, all.filter((p) => modeOf(p) === m.id).length]).filter(([, n]) => n);
     return `
       <div class="prj-list">
         ${list.map((p) => `
           <div class="prj${current && p.id === current.id ? ' is-current' : ''}" data-id="${esc(p.id)}">
             <button type="button" class="prj-open" data-act="open">
               <b>${esc(p.name)}</b>
-              <small>${current && p.id === current.id ? '지금 연 도면 · ' : ''}그린 것 ${p.count || 0}개 · ${esc(timeText(p.updatedAt))}</small>
+              <small>${current && p.id === current.id ? '지금 연 도면 · ' : ''}${mode === 'design' ? `설계물 ${p.designs || 0}개` : `그린 것 ${p.count || 0}개`} · ${esc(timeText(p.updatedAt))}</small>
             </button>
             <div class="prj-acts">
               <button type="button" class="btn" data-act="rename">이름</button>
@@ -1117,12 +1223,13 @@
               <button type="button" class="btn btn-danger" data-act="del">삭제</button>
             </div>
           </div>`).join('') || '<p class="props-meta">저장된 도면이 없습니다.</p>'}
-      </div>`;
+      </div>
+      ${others.length ? `<p class="props-meta prj-others">${others.map(([m, n]) => `${m.label} ${n}개`).join(' · ')}는 그 모드의 도면 목록에 있습니다 (왼쪽 위에서 모드를 바꾸면 보임).</p>` : ''}`;
   }
 
   async function listDialog() {
     const r = await App.ui.dialog({
-      title: '도면 목록',
+      title: `${LIST_TITLE[App.modes.get()]} 목록`,
       html: listHtml(),
       actions: [{ id: 'new', label: '새 도면' }, { id: 'close', label: '닫기', primary: true }],
       onOpen(body) {
@@ -1217,6 +1324,8 @@
     menu('#menuRestore', () => fileInput.click());
     $('#btnProject').addEventListener('click', listDialog);
 
+    let split = 0;
+    try { split = splitOld(); } catch (e) { console.error(e); }
     const list = index();
     const lastId = S().read(KEY_CURRENT);
     const target = list.find((p) => p.id === lastId) || list[0];
@@ -1228,12 +1337,14 @@
         App.ui.toast('마지막 도면을 열지 못해 새 도면으로 시작합니다.');
       }
     }
-    if (!opened) await create('새 도면', 'blank');
+    if (!opened) await create(defaultName('interior'), 'blank');
     cleanupBlobs();
+    if (split) App.ui.toast(`예전 도면 ${split}개는 설계와 평면이 한 도면에 같이 있어 모드별 두 도면으로 나눴습니다 (이름 뒤에 ‘(설계)’ 등). 이제 도면은 모드마다 따로입니다.`, 8000);
   }
 
   App.projects = {
     init, saveNow, flush, open, create, exportBackup, importBackup, rename, duplicate, remove, newDialog, listDialog, TEMPLATES, usesObject,
+    switchMode, openNamed, splitData, inMode, BLANK,
     stopSaving() {
       stopped = true;
       clearTimeout(timer);
