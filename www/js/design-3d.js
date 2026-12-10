@@ -645,6 +645,27 @@
     pen.pts.push(s.at); pen.hov = null;
     UI().renderQuick(); draw();
   }
+  /** 치수로 찍기의 방향 (3.16): 화면에서 오른쪽·위에 가까운 면의 축과 그 부호 → { r: [du, dv], u: [du, dv] } (돌려 보아도 ← ↑ ↓ →가 화면 방향 그대로) */
+  function penAxes() {
+    const P = pen.plane, last = pen.pts[pen.pts.length - 1] || [(P.lo[0] + P.hi[0]) / 2, (P.lo[1] + P.hi[1]) / 2];
+    const s0 = penScr(last[0], last[1]), s1 = penScr(last[0] + 100, last[1]), s2 = penScr(last[0], last[1] + 100);
+    if (!s0 || !s1 || !s2) return { r: [1, 0], u: [0, 1] };
+    const a = { x: s1.x - s0.x, y: s1.y - s0.y }, b = { x: s2.x - s0.x, y: s2.y - s0.y }, la = Math.hypot(a.x, a.y) || 1, lb = Math.hypot(b.x, b.y) || 1;
+    const uH = Math.abs(a.x) / la >= Math.abs(b.x) / lb; // 면의 가로 축이 화면에서 더 가로로 보이는지
+    return uH ? { r: [a.x >= 0 ? 1 : -1, 0], u: [0, b.y <= 0 ? 1 : -1] } : { r: [0, b.x >= 0 ? 1 : -1], u: [a.y <= 0 ? 1 : -1, 0] };
+  }
+  /** 앞 점에서 화면 (오른쪽, 위)로 mm만큼 떨어진 자리에 점. 처음 점으로 돌아오면 닫음. true | 'closed' | false */
+  function penStep(dx, dy) {
+    const last = pen.pts[pen.pts.length - 1];
+    if (!pen.plane || !last || Math.hypot(dx, dy) < 1) return false;
+    const A = penAxes(), at = [r1(last[0] + A.r[0] * dx + A.u[0] * dy), r1(last[1] + A.r[1] * dx + A.u[1] * dy)], f = pen.pts[0];
+    if (pen.pts.length >= 3 && Math.hypot(at[0] - f[0], at[1] - f[1]) < 0.6) return penFinish() ? 'closed' : false;
+    if (pen.pts.some((p) => Math.hypot(p[0] - at[0], p[1] - at[1]) < 0.6)) { App.ui.toast('앞서 찍은 점과 같은 자리입니다.'); return false; }
+    if (pen.pts.length >= 40) { App.ui.toast('점은 40개까지입니다 — ‘완료’를 누르세요.'); return false; }
+    pen.pts.push(at); pen.hov = null;
+    UI().renderQuick(); draw();
+    return true;
+  }
   function penFinish() {
     if (pen.pts.length < 3) { if (pen.pts.length) App.ui.toast('점을 세 개 넘게 찍어야 모양이 됩니다.'); return false; }
     const P = pen.plane, made = UI().penShape(pen.pts.map((p) => p.slice()), P.ax, P.a, P.out);
@@ -670,15 +691,28 @@
       ctx.stroke(); ctx.setLineDash([]);
     }
     S.forEach((p, i) => { ctx.beginPath(); ctx.arc(p.x, p.y, i === 0 ? (touch() ? 11 : 8) : touch() ? 6 : 4.5, 0, Math.PI * 2); ctx.fillStyle = i === 0 && pen.hov && pen.hov.close ? col : '#ffffff'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = col; ctx.stroke(); });
-    if (S.length >= 2 && S.length === pen.pts.length) { // 찍은 변마다 길이
+    if (S.length >= 2 && S.length === pen.pts.length) { // 찍은 변마다 길이 — 그리는 모양의 바깥쪽에, 앞 글자와 겹치지 않게
       ctx.font = `700 11px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      for (let i = 0; i + 1 < S.length; i++) {
-        const a = S[i], b = S[i + 1], l = Math.hypot(b.x - a.x, b.y - a.y);
-        if (l < 40) continue;
-        const t = fmt(Math.hypot(pen.pts[i + 1][0] - pen.pts[i][0], pen.pts[i + 1][1] - pen.pts[i][1])), w = ctx.measureText(t).width + 8, x = (a.x + b.x) / 2 - ((b.y - a.y) / l) * 12, y = (a.y + b.y) / 2 + ((b.x - a.x) / l) * 12;
-        ctx.fillStyle = 'rgba(255,255,255,0.92)'; ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x - w / 2, y - 8, w, 16, 4); else ctx.rect(x - w / 2, y - 8, w, 16); ctx.fill();
-        ctx.fillStyle = '#c2410c'; ctx.fillText(t, x, y + 0.5);
-      }
+      const T = S.slice(1).map((_, i) => fmt(Math.hypot(pen.pts[i + 1][0] - pen.pts[i][0], pen.pts[i + 1][1] - pen.pts[i][1]))), W = T.map((t) => ctx.measureText(t).width + 8);
+      UI().segLabelSpots(S, W, 16, 3, 40).forEach((o, i) => {
+        if (!o) return;
+        ctx.fillStyle = 'rgba(255,255,255,0.92)'; ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(o.x - W[i] / 2, o.y - 8, W[i], 16, 4); else ctx.rect(o.x - W[i] / 2, o.y - 8, W[i], 16); ctx.fill();
+        ctx.fillStyle = '#c2410c'; ctx.fillText(T[i], o.x, o.y + 0.5);
+      });
+    }
+    if (S.length && S.length === pen.pts.length && UI().penNum && UI().penNum()) { // 치수로 찍기: → ↑ 단추가 가리키는 면의 방향 (마지막 점에서 작은 청록 화살)
+      const A = penAxes(), lp = pen.pts[pen.pts.length - 1], o = S[S.length - 1];
+      ctx.strokeStyle = 'rgba(11,114,133,0.9)'; ctx.fillStyle = 'rgba(11,114,133,0.9)'; ctx.lineWidth = 2; ctx.setLineDash([]);
+      ctx.font = `700 12px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      [[A.r, '→'], [A.u, '↑']].forEach(([d, ch]) => {
+        const e = penScr(lp[0] + d[0] * 100, lp[1] + d[1] * 100);
+        if (!e) return;
+        const l = Math.hypot(e.x - o.x, e.y - o.y) || 1, ux = (e.x - o.x) / l, uy = (e.y - o.y) / l, tx = o.x + ux * 34, ty = o.y + uy * 34;
+        ctx.save(); ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(o.x + ux * 10, o.y + uy * 10); ctx.lineTo(tx, ty); ctx.stroke(); ctx.lineWidth = 4; ctx.strokeText(ch, tx + ux * 15, ty + uy * 15); ctx.restore(); // 흰 테: 선·글 위에서도 보이게
+        ctx.beginPath(); ctx.moveTo(o.x + ux * 10, o.y + uy * 10); ctx.lineTo(tx, ty); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(tx + ux * 6, ty + uy * 6); ctx.lineTo(tx - uy * 4.5, ty + ux * 4.5); ctx.lineTo(tx + uy * 4.5, ty - ux * 4.5); ctx.closePath(); ctx.fill();
+        ctx.fillText(ch, tx + ux * 15, ty + uy * 15);
+      });
     }
     if (h) {
       const last = pen.pts[pen.pts.length - 1], t = pen.hov.close ? '닫기' : last ? fmt(Math.hypot(pen.hov.at[0] - last[0], pen.hov.at[1] - last[1])) : `${fmt(pen.hov.at[0] - P.lo[0])}, ${fmt(pen.hov.at[1] - P.lo[1])}`;
@@ -1056,6 +1090,8 @@
       pts: () => pen.pts.map((p) => p.slice()),
       undo() { if (pen.pts.length) { pen.pts.pop(); if (!pen.pts.length) pen.plane = null; UI().renderQuick(); draw(); return true; } if (pen.plane) { pen.plane = null; UI().renderQuick(); draw(); return true; } return false; },
       finish: () => penFinish(),
+      /** 치수로 찍기: 앞 점에서 화면 (오른쪽, 위)로 mm (3.16) */
+      step: (dx, dy) => penStep(dx, dy),
       escape() { if (!pen.plane && !pen.pts.length) return false; penReset(); UI().renderQuick(); draw(); return true; },
       reset() { penReset(); draw(); },
     },

@@ -27,6 +27,7 @@
           App.designUI.nudge({ ArrowLeft: [-st, 0, 0], ArrowRight: [st, 0, 0], ArrowUp: [0, st, 0], ArrowDown: [0, -st, 0] }[e.key]);
         }
         else if (ctrl || e.altKey || e.repeat) return;
+        else if (App.designUI.penKey && App.designUI.penKey(e)) e.preventDefault(); // 모양을 그리는 중 숫자: 치수로 찍기의 길이 칸으로
         else if (/^Digit[1-6]$/.test(e.code)) App.designUI.setView(['front', 'top', 'side', 'iso', 'all', 'asm'][+e.code.slice(5) - 1]); // 1 정면 · 2 평면 · 3 측면 · 4 입체 · 5 전체 · 6 조립
         else if (e.key === 'Escape') { if (!App.tools.escape() && App.tools.id !== 'dselect') App.ui.setTool('dselect'); }
         else if (e.key === 'Enter' && App.tools.id === 'dpen') { e.preventDefault(); App.tools.finish(); } // 자유 모양: 닫아서 판으로

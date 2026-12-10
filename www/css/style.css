@@ -1927,6 +1927,16 @@ tr.is-warn th, tr.is-warn td { color: #b45309; }
 .ds-quick .ds-q-add { font-weight: 700; color: var(--accent); }
 .ds-quick .ds-q-add.ds-q-box, .ds-quick .ds-q-add.ds-q-box:hover { color: var(--accent-fg); white-space: nowrap; } /* ‘통 만들기’는 채운 단추: 글자는 흰색 */
 .ds-quick .ds-q-x { width: 40px; padding: 0; }
+/* 치수로 찍기 (3.16): 모양을 그리는 동안 길이 칸 + ← ↑ ↓ → ∠ */
+.ds-quick .ds-q-num { font-weight: 700; color: var(--accent); }
+.ds-quick .ds-pn-box { display: inline-flex; align-items: center; gap: 4px; height: 40px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); box-sizing: border-box; }
+.ds-quick .ds-pn-box:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.ds-quick .ds-pn-box input { width: 74px; min-width: 0; height: 100%; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; font-size: 16px; font-weight: 700; text-align: right; outline: none; }
+.ds-quick .ds-pn-box small { font-size: 12px; color: var(--fg-muted); }
+.ds-quick .ds-q-pnum .ds-q-sq { font-size: 18px; }
+.ds-quick.is-compact .ds-q-pnum .ds-pn-box { flex: 1 1 auto; min-width: 80px; }
+.ds-quick.is-compact .ds-q-pnum .ds-pn-box input { width: 100%; }
+.ds-quick.is-compact .ds-q-pnum .ds-q-sq { width: 38px; }
 .ds-quick .ds-q-morebtn { display: none; }
 .ds-q-note { margin: 0; font-size: 12px; color: var(--fg-muted); text-align: center; }
 .ds-quick[data-state="gen"] { flex-direction: column; }
@@ -2329,4 +2339,6 @@ tr.is-warn th, tr.is-warn td { color: #b45309; }
 .ds-vtab tbody th { width: 20px; font-weight: 700; color: var(--fg-muted); }
 .ds-vtab input { width: 100%; min-width: 50px; height: 32px; box-sizing: border-box; padding: 0 6px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: inherit; font: inherit; font-size: 14px; text-align: right; outline: none; }
 .ds-vtab input:focus { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
-.ds-vtab td.ds-vt-l { font-size: 12px; color: var(--fg-muted); text-align: right; white-space: nowrap; }
+.ds-vtab td.ds-vt-l { text-align: right; white-space: nowrap; }
+.ds-vtab td.ds-vt-l input { color: #c2410c; }
+:root[data-theme="dark"] .ds-vtab td.ds-vt-l input { color: #ff922b; }
