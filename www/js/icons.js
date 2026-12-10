@@ -61,6 +61,13 @@
       c.lineWidth = 1.7; path(c, [4, 18, 7, 6, 15, 4, 20, 12, 13, 20]); c.stroke();
       [[7, 6], [20, 12], [4, 18]].forEach(([x, y]) => { c.beginPath(); c.arc(x, y, 2.2, 0, Math.PI * 2); c.fill(); });
     },
+    // 재기: 비스듬한 자 (눈금)
+    dmeasure(c) {
+      c.lineWidth = 1.6;
+      path(c, [3, 16, 16, 3, 21, 8, 8, 21]); c.stroke();
+      c.globalAlpha = 0.18; path(c, [3, 16, 16, 3, 21, 8, 8, 21]); c.fill(); c.globalAlpha = 1;
+      [[6, 13, 8, 15], [8.6, 10.4, 11.6, 13.4], [11.2, 7.8, 13.2, 9.8], [13.8, 5.2, 16.8, 8.2]].forEach((t) => stroke(c, t, 1.3));
+    },
     // LED: 빛나는 줄
     dled(c) {
       c.lineWidth = 2.6; stroke(c, [4, 17, 20, 7], 2.6);

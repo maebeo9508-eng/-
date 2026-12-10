@@ -31,6 +31,7 @@
         else if (e.key === 'Escape') { if (!App.tools.escape() && App.tools.id !== 'dselect') App.ui.setTool('dselect'); }
         else if (e.key === 'Enter' && App.tools.id === 'dpen') { e.preventDefault(); App.tools.finish(); } // 자유 모양: 닫아서 판으로
         else if ((e.key === 'Delete' || e.key === 'Backspace') && App.tools.id === 'dpen') { e.preventDefault(); if (App.tools.current && App.tools.current.undo) App.tools.current.undo(); } // 자유 모양: 마지막 점 지우기
+        else if ((e.key === 'Delete' || e.key === 'Backspace') && App.tools.id === 'dmeasure') { e.preventDefault(); App.designUI.measureDelete(); } // 재기: 고른 남긴 치수 지우기
         else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); App.designUI.deletePart(); }
         else if (/^Key[A-Z]$/.test(e.code)) { const t = App.ui.TOOLS.find((x) => x.key === e.code.slice(3) && App.modes.tools().includes(x.id)); if (t) App.ui.pickTool(t.id); }
         return;

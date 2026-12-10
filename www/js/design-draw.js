@@ -480,6 +480,7 @@
       });
       if (on('iso')) paint(isoFaces(L, vis), true);
       if (o.dims !== false) drawLabels(ctx, L, px, view);
+      if (o.dims !== false) drawMeasures(ctx, el, L, px, on, o.msel);
       if (fr && on('front')) drawFrameLabels(ctx, L, px);
     }
     // 바닥선 (정면도·측면도). 떠 있으면 그만큼 아래에 긋고, 아래쪽 치수는 바닥선 밑으로
@@ -538,6 +539,39 @@
       }
     }
     return L;
+  }
+
+  /* ── ‘재기’로 남긴 치수 (el.ms: [{ id, v: 그림, a: [가로, 세로], b }] — 그 그림 두 축의 설계 좌표 mm). 두 점을 잇는 파란 선 + 양 끝 사선 + 길이 ── */
+  const MEAS = '#1971c2';
+  /** 남긴 치수의 종이 위 두 끝과 길이 (그 그림이 아니거나 값이 이상하면 null) */
+  function measureAt(L, m) {
+    if (!m || !ORTHO.includes(m.v) || !Array.isArray(m.a) || !Array.isArray(m.b)) return null;
+    const A = paperOf(L, m.v, +m.a[0] || 0, +m.a[1] || 0), B = paperOf(L, m.v, +m.b[0] || 0, +m.b[1] || 0), len = Math.hypot((+m.b[0] || 0) - (+m.a[0] || 0), (+m.b[1] || 0) - (+m.a[1] || 0));
+    return len < 0.5 ? null : { A, B, len };
+  }
+  /** 두 점 사이 치수선: 선 + 양 끝 사선 + 선 위 가운데에 글자 (거꾸로 읽히지 않게) */
+  function measureLine(ctx, A, B, text, px, col) {
+    const dx = B.x - A.x, dy = B.y - A.y, l = Math.hypot(dx, dy) || 1, ux = dx / l, uy = dy / l, t = 4.5 * px;
+    ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 1.2 * px; ctx.setLineDash([]);
+    ctx.beginPath(); ctx.moveTo(A.x, A.y); ctx.lineTo(B.x, B.y);
+    [A, B].forEach((P) => { ctx.moveTo(P.x - (ux - uy) * t, P.y - (uy + ux) * t); ctx.lineTo(P.x + (ux - uy) * t, P.y + (uy + ux) * t); });
+    ctx.stroke();
+    [A, B].forEach((P) => { ctx.beginPath(); ctx.arc(P.x, P.y, 1.8 * px, 0, Math.PI * 2); ctx.fill(); });
+    let ang = Math.atan2(dy, dx);
+    if (ang > Math.PI / 2 + 1e-3) ang -= Math.PI; else if (ang < -Math.PI / 2 + 1e-3) ang += Math.PI;
+    ctx.save(); ctx.translate((A.x + B.x) / 2, (A.y + B.y) / 2); ctx.rotate(ang);
+    ctx.font = `700 ${11.5 * px}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+    const w = ctx.measureText(text).width + 6 * px;
+    ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.fillRect(-w / 2, -15 * px, w, 13 * px);
+    ctx.fillStyle = col; ctx.fillText(text, 0, -2.5 * px);
+    ctx.restore();
+  }
+  function drawMeasures(ctx, el, L, px, on, msel = null) {
+    const ms = el && Array.isArray(el.ms) ? el.ms : [];
+    if (!ms.length) return;
+    ctx.save();
+    ms.forEach((m) => { const r = on(m.v) ? measureAt(L, m) : null; if (r) measureLine(ctx, r.A, r.B, fmt(r.len), px, msel && msel === m.id ? '#e8590c' : MEAS); });
+    ctx.restore();
   }
 
   /* ── 고른 부재의 치수 (그림 하나를 볼 때): 부재 크기와 전체 끝에서 떨어진 거리. 눌러서 숫자로 고칠 수 있게 글자 자리를 돌려줌 ── */
@@ -623,7 +657,8 @@
     }
     App.draw.worldTransform(plan);
     const px = 1 / plan.view.scale, view = viewNow(), sel = App.designUI ? App.designUI.selected() : null;
-    const L = drawSheet(ctx, el, { px, sel, view, caption: view === 'all', hidden: App.current.designHidden !== false, dims: App.current.designDims !== false, doors: App.current.designDoors !== false });
+    const msel = App.designUI && App.designUI.measureSel ? App.designUI.measureSel() : null;
+    const L = drawSheet(ctx, el, { px, sel, msel, view, caption: view === 'all', hidden: App.current.designHidden !== false, dims: App.current.designDims !== false, doors: App.current.designDoors !== false });
     // 그림 하나를 볼 때: 고른 부재의 크기·자리 치수 (눌러서 숫자로 고침)
     const q = sel && el.kind !== 'model' && ORTHO.includes(view) ? L.B.parts.find((x) => x.id === sel && !x.halo) : null;
     if (q && App.current.designDims !== false) tapDims = drawPartDims(ctx, L, view, q, px).map((t) => ({ ...t, view, id: q.id }));
@@ -864,7 +899,7 @@
   }
 
   App.designDraw = {
-    layout, drawSheet, scene, hit, toPaper, bounds, frame, EDGE, outlines, specOf, specLines, titleH, AXES, fmt, modelShots, isoFaces, orthoShapes, chain,
+    layout, drawSheet, scene, hit, toPaper, bounds, frame, EDGE, outlines, specOf, specLines, titleH, AXES, fmt, modelShots, isoFaces, orthoShapes, chain, measureAt, measureLine,
     VIEWS, viewNow, partSpan, paperOf, sizeParam, previewRect, compactOf, pad: padOf, edgesOf, viewRect, hitAll, frameOn, visNow,
     /** 화면에 그린 고른 부재 치수 글자 자리 (눌러서 고치기) */
     tapDims: () => tapDims,

@@ -2320,3 +2320,13 @@ tr.is-warn th, tr.is-warn td { color: #b45309; }
 .ds-flip { display: flex; gap: 8px; margin: 2px 0 10px; }
 .ds-flip .btn { flex: 1 1 0; min-height: 40px; }
 .ds-q-vsel .btn[disabled] { opacity: 0.45; }
+
+/* 3.15: 모양 판의 꼭짓점 치수 표 (부재 편집 → 꼭짓점 치수) */
+.ds-vtab-wrap { overflow-x: auto; margin: 2px 0 4px; }
+.ds-vtab { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.ds-vtab th, .ds-vtab td { padding: 2px 3px; text-align: center; }
+.ds-vtab thead th { font-size: 12px; font-weight: 600; color: var(--fg-muted); }
+.ds-vtab tbody th { width: 20px; font-weight: 700; color: var(--fg-muted); }
+.ds-vtab input { width: 100%; min-width: 50px; height: 32px; box-sizing: border-box; padding: 0 6px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: inherit; font: inherit; font-size: 14px; text-align: right; outline: none; }
+.ds-vtab input:focus { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.ds-vtab td.ds-vt-l { font-size: 12px; color: var(--fg-muted); text-align: right; white-space: nowrap; }

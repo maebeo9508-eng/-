@@ -496,6 +496,7 @@
       ctx.beginPath(); ctx.arc(h.x, h.y, R, 0, Math.PI * 2);
       ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = '#e8590c'; ctx.stroke();
     });
+    if (penOn()) penHud(ctx, FONT);
     if (st.label) { // 끄는 동안 크기·옮긴 거리
       const t = st.label.text, w0 = c.clientWidth;
       ctx.font = `700 13px ${FONT}`;
@@ -559,6 +560,137 @@
     return { o, d: p.map((v, i) => v - o[i]) };
   }
 
+  /* ── 입체에서 모양 그리기 (‘모양’ 도구): 부재의 면을 누르면 그 면 위에 점을 차례로 찍어 모양 판을 그림 (3.15).
+     점은 면의 구석·변 가운데·면 가장자리·앞서 찍은 점과 줄 맞춤·앞 점에서 가로·세로·45°·10mm 간격에 붙고(Alt는 붙지 않음),
+     처음 점을 누르거나 ‘완료’로 닫으면 그 면 바깥에 판 두께만큼 판이 생김. 끌면 돌려 봄, 두 손가락은 확대·이동 ── */
+  const pen = { plane: null, pts: [], hov: null };
+  const penOn = () => active() && App.ui.tool === 'dpen';
+  const FACE_NM = [['왼쪽', '오른쪽'], ['앞', '뒤'], ['아래', '위']];
+  function penReset() { pen.plane = null; pen.pts = []; pen.hov = null; }
+  /** 누른 자리의 면: 가장 앞의 (반듯한) 부재 상자에서 광선이 닿은 면 → { ax, k, a(면 자리 mm), out(±1 바깥 쪽), lo, hi(그 면 두 축 범위), n } */
+  function penFace(x, y) {
+    const hitQ = pickAll(x, y).find((o) => o.q.s !== 'bar' && !D().rotated(o.q) && !D().tilted(o.q) && o.q.role !== 'lite');
+    if (!hitQ) return null;
+    const q = hitQ.q, R0 = rayD(x, y), hp = R0.o.map((v, i) => v + R0.d[i] * hitQ.t), e = extent(q);
+    let best = null;
+    for (let k = 0; k < 3; k++) for (const sg of [-1, 1]) { const a = sg > 0 ? e.hi[k] : e.lo[k], d = Math.abs(hp[k] - a); if (!best || d < best.d) best = { k, sg, a, d }; }
+    const ax = ['x', 'y', 'z'][best.k], [ku, kv] = D().PLANE[ax];
+    return { ax, k: best.k, a: best.a, out: best.sg, lo: [e.lo[ku], e.lo[kv]], hi: [e.hi[ku], e.hi[kv]], n: q.n || '부재' };
+  }
+  /** 그 면 두 축 값 → 설계 좌표 점 */
+  const penPt = (u, v) => { const P = pen.plane, [ku, kv] = D().PLANE[P.ax], c = [0, 0, 0]; c[ku] = u; c[kv] = v; c[P.k] = P.a; return c; };
+  const penScr = (u, v) => project(st.map(penPt(u, v)));
+  /** 광선이 그리는 면(평면)과 만나는 점 [u, v] mm (거의 나란하거나 뒤쪽이면 null) */
+  function penHit(x, y) {
+    const P = pen.plane, R0 = rayD(x, y), k = P.k;
+    if (Math.abs(R0.d[k]) < 1e-9) return null;
+    const t = (P.a - R0.o[k]) / R0.d[k];
+    if (t <= 0) return null;
+    const p = R0.o.map((v, i) => v + R0.d[i] * t), [ku, kv] = D().PLANE[P.ax];
+    return [p[ku], p[kv]];
+  }
+  /** 누른 자리의 그릴 점: { at: [u, v], close?, lines: [{ k, v }] } */
+  function penSnap(x, y, free) {
+    const raw = penHit(x, y);
+    if (!raw) return null;
+    if (free) return { at: [r1(raw[0]), r1(raw[1])], lines: [] };
+    const P = pen.plane, s0 = penScr(raw[0], raw[1]), R = touch() ? 22 : 12;
+    if (!s0) return null;
+    if (pen.pts.length >= 3) { const f = pen.pts[0], sf = penScr(f[0], f[1]); if (sf && Math.hypot(sf.x - s0.x, sf.y - s0.y) < R + 4) return { at: f.slice(), close: true, lines: [] }; }
+    const C = [[P.lo[0], P.lo[1]], [P.hi[0], P.lo[1]], [P.hi[0], P.hi[1]], [P.lo[0], P.hi[1]]], cands = [];
+    C.forEach((c, i) => { cands.push(c); const nx = C[(i + 1) % 4]; cands.push([(c[0] + nx[0]) / 2, (c[1] + nx[1]) / 2]); });
+    pen.pts.forEach((p) => cands.push(p));
+    let best = null;
+    cands.forEach((c) => { const sc = penScr(c[0], c[1]); if (!sc) return; const d = Math.hypot(sc.x - s0.x, sc.y - s0.y); if (d < R && (!best || d < best.d)) best = { d, c }; });
+    if (best) return { at: [r1(best.c[0]), r1(best.c[1])], lines: [] };
+    // 그 자리에서 화면 1px이 몇 mm인지 (축마다)
+    const su = penScr(raw[0] + 100, raw[1]), sv = penScr(raw[0], raw[1] + 100);
+    const mmU = su ? 100 / Math.max(1e-6, Math.hypot(su.x - s0.x, su.y - s0.y)) : 1, mmV = sv ? 100 / Math.max(1e-6, Math.hypot(sv.x - s0.x, sv.y - s0.y)) : 1;
+    const g = Math.max(mmU, mmV) < 0.25 ? 1 : 10;
+    let at = [Math.round(raw[0] / g) * g, Math.round(raw[1] / g) * g], diag = false;
+    const last = pen.pts[pen.pts.length - 1], lines = [];
+    if (last) { // 앞 점에서 가로·세로·45°쯤이면 그 방향으로 (길이는 간격에)
+      const dx = raw[0] - last[0], dy = raw[1] - last[1], len = Math.hypot(dx, dy), ang = Math.atan2(dy, dx), k = Math.round(ang / (Math.PI / 4)) * (Math.PI / 4);
+      if (len > 1 && Math.abs(ang - k) < (6 * Math.PI) / 180) {
+        const l2 = Math.round(len / g) * g; at = [r1(last[0] + Math.cos(k) * l2), r1(last[1] + Math.sin(k) * l2)];
+        if (Math.abs(Math.cos(k)) < 1e-6) at[0] = last[0]; else if (Math.abs(Math.sin(k)) < 1e-6) at[1] = last[1]; else diag = true;
+      }
+    }
+    if (!diag) [0, 1].forEach((k) => { // 면 가장자리·앞서 찍은 점과 줄 맞춤
+      if (last && at[k] === last[k]) return;
+      const tol = R * (k ? mmV : mmU), vals = [P.lo[k], P.hi[k], ...pen.pts.slice(0, -1).map((p) => p[k])];
+      let b2 = null;
+      vals.forEach((v) => { const d = Math.abs(v - raw[k]); if (d <= tol && (b2 == null || d < Math.abs(b2 - raw[k]))) b2 = v; });
+      if (b2 != null) { at[k] = r1(b2); lines.push({ k, v: b2 }); }
+    });
+    return { at, lines };
+  }
+  function penTap(x, y, alt) {
+    const el = D().current();
+    if (!el || el.kind === 'model' || !st.map) return;
+    if (!pen.plane) {
+      const f = penFace(x, y);
+      if (!f) { App.ui.toast('그릴 면을 누르세요 — 부재의 면을 누르면 그 면 위에 점을 찍어 모양을 그립니다.'); return; }
+      pen.plane = f; pen.hov = null;
+      App.ui.toast(`‘${f.n}’의 ${FACE_NM[f.k][f.out > 0 ? 1 : 0]} 면에 그립니다 — 그 면 위에 점을 차례로 누르고, 처음 점을 다시 누르거나 ‘완료’.`);
+      UI().renderQuick(); draw();
+      return; // 처음 누름은 면만 고름 (점은 그다음부터)
+    }
+    const s = penSnap(x, y, alt);
+    if (!s) { App.ui.toast('그 면 위를 누르세요. 면이 거의 옆으로 보이면 방향을 돌려 보세요.'); return; }
+    if (s.close) { penFinish(); return; }
+    const last = pen.pts[pen.pts.length - 1];
+    if (last && Math.hypot(s.at[0] - last[0], s.at[1] - last[1]) < 1) return;
+    if (pen.pts.length >= 40) { App.ui.toast('점은 40개까지입니다 — ‘완료’를 누르세요.'); return; }
+    pen.pts.push(s.at); pen.hov = null;
+    UI().renderQuick(); draw();
+  }
+  function penFinish() {
+    if (pen.pts.length < 3) { if (pen.pts.length) App.ui.toast('점을 세 개 넘게 찍어야 모양이 됩니다.'); return false; }
+    const P = pen.plane, made = UI().penShape(pen.pts.map((p) => p.slice()), P.ax, P.a, P.out);
+    if (made) penReset();
+    draw();
+    return !!made;
+  }
+  /** 그리는 중인 모양: 고른 면 테두리(청록 점선), 찍은 점·선, 손가락 자리까지 점선과 길이 */
+  function penHud(ctx, FONT) {
+    if (!pen.plane || !st.map) return;
+    const P = pen.plane, sc = (p) => penScr(p[0], p[1]), col = '#e8590c';
+    const C = [[P.lo[0], P.lo[1]], [P.hi[0], P.lo[1]], [P.hi[0], P.hi[1]], [P.lo[0], P.hi[1]]].map(sc);
+    ctx.save();
+    if (C.every(Boolean)) { ctx.strokeStyle = 'rgba(11,114,133,0.85)'; ctx.lineWidth = 2; ctx.setLineDash([6, 4]); ctx.beginPath(); C.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y))); ctx.closePath(); ctx.stroke(); ctx.fillStyle = 'rgba(11,114,133,0.08)'; ctx.fill(); ctx.setLineDash([]); }
+    const S = pen.pts.map(sc).filter(Boolean), h = pen.hov && pen.hov.at ? sc(pen.hov.at) : null;
+    ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    if (S.length >= 2) { ctx.beginPath(); S.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y))); if (h) ctx.lineTo(h.x, h.y); ctx.closePath(); ctx.fillStyle = 'rgba(232,89,12,0.12)'; ctx.fill(); }
+    ctx.strokeStyle = col; ctx.lineWidth = 2.5; ctx.beginPath(); S.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y))); ctx.stroke();
+    if (h && S.length) { ctx.setLineDash([6, 4]); ctx.beginPath(); ctx.moveTo(S[S.length - 1].x, S[S.length - 1].y); ctx.lineTo(h.x, h.y); ctx.stroke(); ctx.setLineDash([]); }
+    if (h && pen.hov.lines && pen.hov.lines.length) { // 줄 맞춘 자리: 분홍 점선
+      ctx.strokeStyle = '#e64980'; ctx.lineWidth = 1.4; ctx.setLineDash([5, 4]); ctx.beginPath();
+      pen.hov.lines.forEach((ln) => { const from = ln.k ? sc([P.lo[0], ln.v]) : sc([ln.v, P.lo[1]]), to = ln.k ? sc([P.hi[0], ln.v]) : sc([ln.v, P.hi[1]]); if (from && to) { ctx.moveTo(from.x, from.y); ctx.lineTo(to.x, to.y); } });
+      ctx.stroke(); ctx.setLineDash([]);
+    }
+    S.forEach((p, i) => { ctx.beginPath(); ctx.arc(p.x, p.y, i === 0 ? (touch() ? 11 : 8) : touch() ? 6 : 4.5, 0, Math.PI * 2); ctx.fillStyle = i === 0 && pen.hov && pen.hov.close ? col : '#ffffff'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = col; ctx.stroke(); });
+    if (S.length >= 2 && S.length === pen.pts.length) { // 찍은 변마다 길이
+      ctx.font = `700 11px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      for (let i = 0; i + 1 < S.length; i++) {
+        const a = S[i], b = S[i + 1], l = Math.hypot(b.x - a.x, b.y - a.y);
+        if (l < 40) continue;
+        const t = fmt(Math.hypot(pen.pts[i + 1][0] - pen.pts[i][0], pen.pts[i + 1][1] - pen.pts[i][1])), w = ctx.measureText(t).width + 8, x = (a.x + b.x) / 2 - ((b.y - a.y) / l) * 12, y = (a.y + b.y) / 2 + ((b.x - a.x) / l) * 12;
+        ctx.fillStyle = 'rgba(255,255,255,0.92)'; ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x - w / 2, y - 8, w, 16, 4); else ctx.rect(x - w / 2, y - 8, w, 16); ctx.fill();
+        ctx.fillStyle = '#c2410c'; ctx.fillText(t, x, y + 0.5);
+      }
+    }
+    if (h) {
+      const last = pen.pts[pen.pts.length - 1], t = pen.hov.close ? '닫기' : last ? fmt(Math.hypot(pen.hov.at[0] - last[0], pen.hov.at[1] - last[1])) : `${fmt(pen.hov.at[0] - P.lo[0])}, ${fmt(pen.hov.at[1] - P.lo[1])}`;
+      ctx.beginPath(); ctx.arc(h.x, h.y, touch() ? 6 : 4.5, 0, Math.PI * 2); ctx.fillStyle = col; ctx.fill();
+      ctx.font = `700 12px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      const w = ctx.measureText(t).width + 12, x0 = h.x + 12, y0 = h.y - (touch() ? 40 : 18);
+      ctx.fillStyle = 'rgba(33,37,41,0.85)'; ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x0, y0 - 10, w, 20, 5); else ctx.rect(x0, y0 - 10, w, 20); ctx.fill();
+      ctx.fillStyle = '#ffffff'; ctx.fillText(t, x0 + 6, y0);
+    }
+    ctx.restore();
+  }
+
   /* ── 손으로 다루기 ── */
   function onDown(e) {
     if (!active()) return;
@@ -576,6 +708,7 @@
     if (st.ptrs.size > 2) return;
     st.press = { ...p, pan: e.button === 2 || e.shiftKey, moved: false, list: null };
     st.drag = null;
+    if (penOn()) { st.press.pen = true; if (pen.plane) { pen.hov = penSnap(p.x, p.y, e.altKey); draw(); } return; } // 모양 그리기: 누르고 떼면 점, 끌면 돌려 봄
     if (e.button === 2 || !st.map) return;
     const el = D().current(), id = UI().selected();
     if (!el) return;
@@ -603,6 +736,10 @@
     }
   }
   function onMove(e) {
+    if (penOn() && !st.ptrs.size && e.pointerType === 'mouse' && pen.plane && st.map) { // 모양 그리기: 마우스 자리까지 미리보기
+      const r = st.box.getBoundingClientRect();
+      pen.hov = penSnap(e.clientX - r.left, e.clientY - r.top, e.altKey); draw(); return;
+    }
     if (!active() || !st.ptrs.has(e.pointerId)) return;
     const r = st.box.getBoundingClientRect(), p = { x: e.clientX - r.left, y: e.clientY - r.top }, prev = st.ptrs.get(e.pointerId);
     st.ptrs.set(e.pointerId, p);
@@ -617,6 +754,7 @@
     if (!st.press) return;
     if (!st.press.moved && Math.hypot(p.x - st.press.x, p.y - st.press.y) > (touch() ? 8 : 4)) st.press.moved = true;
     if (!st.press.moved) return;
+    if (st.press.pen && pen.hov) pen.hov = null; // 모양 그리기 중 끌면: 돌려 봄 (찍을 점 미리보기는 치움)
     const g = st.drag;
     if (g) { if (g.kind === 'move') dragMove(g, p, e.altKey); else dragHandle(g, p, e.altKey); return; }
     st.anim = null; st.dirNow = null; syncDirButtons();
@@ -641,6 +779,7 @@
     st.drag = null; st.label = null; st.anchor = null;
     if (!press || press.moved) { draw(); return; }
     // 끌지 않고 뗌
+    if (press.pen) { if (penOn()) penTap(press.x, press.y, e.altKey); draw(); return; } // 모양 그리기: 점 찍기
     if (g && g.kind !== 'move') { tapHandle(g); return; } // 손잡이를 그냥 누름: 숫자로
     let list = press.list || pickAll(press.x, press.y);
     if (!list.length) list = pickNear(press.x, press.y);
@@ -864,6 +1003,7 @@
       old.replaceWith(fresh);
     }
     st.cv = null; st.scene = null; st.map = null; st.el = null; st.B = null; st.elId = null; st.failed = false; st.drag = null; st.press = null; st.ptrs.clear();
+    penReset();
   }
   /** 화면 기준 축 — 빠른 막대의 화살표·앞뒤·90°가 보는 대로 움직이게.
       ha·hs: 화면 오른쪽(→)에 가장 가까운 수평 축과 부호, va·vs: 화면 위쪽(↑) 축과 부호, ta·toward: 보는 사람 쪽 축과 부호.
@@ -909,5 +1049,15 @@
     screenOf(p) { if (!st.map) return null; const s = project(st.map(p)); if (!s) return null; const r = st.box.getBoundingClientRect(); return { x: r.left + s.x, y: r.top + s.y }; },
     /** 시험용: 지금 그려 그림 주소로 */
     shot() { if (!st.R) return null; render(); return st.cv.toDataURL('image/png'); },
+    /** 입체에서 모양 그리기 (‘모양’ 도구): 찍은 점 수 · 고른 면 · 점 지우기 · 완료 · 그만 · 처음으로 */
+    pen: {
+      count: () => pen.pts.length,
+      plane: () => (pen.plane ? { ax: pen.plane.ax, a: pen.plane.a, out: pen.plane.out, lo: pen.plane.lo.slice(), hi: pen.plane.hi.slice() } : null),
+      pts: () => pen.pts.map((p) => p.slice()),
+      undo() { if (pen.pts.length) { pen.pts.pop(); if (!pen.pts.length) pen.plane = null; UI().renderQuick(); draw(); return true; } if (pen.plane) { pen.plane = null; UI().renderQuick(); draw(); return true; } return false; },
+      finish: () => penFinish(),
+      escape() { if (!pen.plane && !pen.pts.length) return false; penReset(); UI().renderQuick(); draw(); return true; },
+      reset() { penReset(); draw(); },
+    },
   };
 })();

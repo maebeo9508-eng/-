@@ -144,11 +144,13 @@
     }
     return out;
   }
-  /** norm2와 같되, 휜 변이 꼭짓점 밖으로 나가면 둘러싼 네모를 그만큼 넓힘 (o: { rv, bw }) */
+  /** norm2와 같되, 둘러싼 네모는 실제 윤곽(둥근 모서리·휜 변을 펼친 것)으로 (o: { rv, bw }).
+      둥근 꼭짓점의 조절점은 윤곽 밖에 떠 있으므로 범위에 넣지 않음 — 넣으면 크기·치수가 실제보다 커짐 (3.15) */
   function norm2c(P, o) {
     if (!curvy(o)) return norm2(P);
     let mx = Infinity, mz = Infinity, Mx = -Infinity, Mz = -Infinity;
-    [...P, ...expandOutline(P, o.rv, o.bw)].forEach(([u, v]) => { if (u < mx) mx = u; if (v < mz) mz = v; if (u > Mx) Mx = u; if (v > Mz) Mz = v; });
+    expandOutline(P, o.rv, o.bw).forEach(([u, v]) => { if (u < mx) mx = u; if (v < mz) mz = v; if (u > Mx) Mx = u; if (v > Mz) Mz = v; });
+    mx = r1(mx); mz = r1(mz); // 0.1mm로 맞춘 기준: 고칠 때마다 조절점이 조금씩 밀리지 않게
     return { pts: P.map(([u, v]) => [r1(u - mx), r1(v - mz)]), ox: mx, oz: mz, w: r1(Mx - mx), h: r1(Mz - mz) };
   }
   /** 윤곽 다각형(절대 [x, z])으로 판 하나: Y로 y부터 두께 d */
@@ -1436,6 +1438,26 @@
     to.back = (s) => [s[0] * 1000 + cx, depth - (s[2] * 1000 + cz), s[1] * 1000 + y0]; // 장면 → 설계
     return to;
   }
+  /** 저장된 직접 넣은 부재 가운데 둥근·휜 다각형의 둘러싼 네모를 실제 윤곽에 맞춤 (3.15 전에는 둥근 꼭짓점의 조절점까지 넣어 넓었음).
+      두 방향 이상으로 돌린 것(rm)은 네모의 가운데가 도는 축이라, 옮겨진 가운데만큼 되돌려 화면의 자리는 그대로. 바뀐 것이 없으면 같은 배열 */
+  function fitParts(parts) {
+    if (!Array.isArray(parts)) return parts;
+    let changed = false;
+    const out = parts.map((q) => {
+      if (!q || q.s !== 'poly' || !Array.isArray(q.pts) || q.pts.length < 3 || !curvy(q)) return q;
+      const ax = q.ax === 'x' || q.ax === 'z' ? q.ax : 'y', [ku, kv, ka] = planeOf({ ax }), lo = [+q.x || 0, +q.y || 0, +q.z || 0], sz = [+q.w || 1, +q.d || 1, +q.h || 1];
+      const abs = q.pts.map((p) => [lo[ku] + (+p[0] || 0), lo[kv] + (+p[1] || 0)]), P = polyOn(ax, q.n, q.m, abs, lo[ka], sz[ka], { rv: q.rv, bw: q.bw });
+      if (P.x === q.x && P.y === q.y && P.z === q.z && P.w === q.w && P.d === q.d && P.h === q.h) return q;
+      const nx = { x: P.x, y: P.y, z: P.z, w: P.w, d: P.d, h: P.h, pts: P.pts };
+      if (Array.isArray(q.rm) && q.rm.length === 9) { // 도는 축(가운데)이 옮겨진 만큼: (R − I)·Δ 만큼 통째로 옮김
+        const c0 = [lo[0] + sz[0] / 2, lo[1] + sz[1] / 2, lo[2] + sz[2] / 2], c1 = [P.x + P.w / 2, P.y + P.d / 2, P.z + P.h / 2], dl = [c1[0] - c0[0], c1[1] - c0[1], c1[2] - c0[2]], Rd = apply3(q.rm, dl);
+        nx.x = r1(P.x + Rd[0] - dl[0]); nx.y = r1(P.y + Rd[1] - dl[1]); nx.z = r1(P.z + Rd[2] - dl[2]);
+      }
+      changed = true;
+      return { ...q, ...nx };
+    });
+    return changed ? out : parts;
+  }
   /** 움직이는 부재(문짝·서랍)가 있는지 */
   const movable = (el) => { const B = build(el); return { doors: B.parts.some((q) => q.door), drawers: B.parts.some((q) => q.an && q.an.t === 'drawer') }; };
 
@@ -1443,7 +1465,7 @@
     SHEETS, BARS, LED_CABS, LED_PITCH, KINDS, SHEET_W, SHEET_H, KERF,
     sheet, bar, mat, create, build, bom, bomRows, cost, prices, setPrice, bounds, corners, lenOf, weightOf, nest1d, nest2d, toBoxes, toModel, movable, cleanPart, box, rail, brace,
     FINISHES, finish, paint, hingesFor, slideFor, addHw, doorPart, drawerParts, handles, withHandles, HANDLES, MOVES, moveOf, LITE, ledParts, poly, arcPart, bandOf, outline2, arcLen, polyStrips, hexes, num, int, r1,
-    RND_AX, rndOutline, rndPoint, cutNote, sceneMap,
+    RND_AX, rndOutline, rndPoint, cutNote, sceneMap, fitParts,
     PLANE, planeOf, planePt, polyOn, arcOn, spanOf, polyArea, tilted, taperOf, noteOf, panelNote, barNote, norm2, fitBar, legBar, TABLE_TOPS, TABLE_LEGS, tagName,
     curvy, bulgePts, filletPts, expandOutline, VIEW_AX, planeRot, mul3, apply3, rotAbout, isRot, asSingle, rotated, turned, rotOf, rotateBy, flipBy, solidFaces, rawCorners, signedPerm, axisTurn,
     /** 도면의 설계물들 (만든 차례) */

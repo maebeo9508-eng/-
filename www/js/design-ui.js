@@ -58,7 +58,9 @@
     return { minX: Math.min(p0.x, p1.x), maxX: Math.max(p0.x, p1.x), minY: Math.min(p0.y, p1.y), maxY: Math.max(p0.y, p1.y) };
   }
   /** 고친 뒤 화면 살피기.
-      direct(부재를 끌거나 눌러서 직접 고침): 화면을 그대로 둠 — 고치는 동안 화면이 저절로 줄거나 움직이면 일을 방해함. 고친 부재가 화면 밖에 있을 때만 맞춤.
+      direct(부재를 끌거나 눌러서 직접 고침): 화면 배율은 절대 바꾸지 않음 — 확대해서 고치다 손을 떼도 그 화면 그대로.
+        고친 부재가 화면에서 아주 벗어났을 때만 배율은 그대로 두고 옮겨서 보이게 (3.15: 예전에는 부재 가운데가 화면 밖이면 전체 맞춤이라 화면이 튀었음).
+      'sheet'(휴대폰 서랍을 여닫음, 손으로 확대해 둔 화면): 배율은 그대로, 고른 부재의 가운데가 가려졌으면 옮겨서 보이게.
       그 밖(속성의 값을 바꿈): 도면이 화면 밖으로 나갔거나 너무 작아졌으면 다시 맞춤 */
   function keepInView(direct = false) {
     if (!isMode() || !cur() || !App.plan) return;
@@ -67,9 +69,12 @@
     if (!b) return;
     // 보이는 칸 (위쪽 버튼 줄·서랍을 뺀 곳)
     const a = P.view.toWorld(i.left || 0, i.top || 0), z = P.view.toWorld(P.width - (i.right || 0), P.height - (i.bottom || 0));
+    const bringIn = (r) => { const cx = (r.minX + r.maxX) / 2, cy = (r.minY + r.maxY) / 2; P.view.panBy(((a.x + z.x) / 2 - cx) * P.view.scale, ((a.y + z.y) / 2 - cy) * P.view.scale); P.requestRender(); };
     if (direct) {
       const r = selRect() || DD().viewRect(cur());
-      if (r) { const cx = (r.minX + r.maxX) / 2, cy = (r.minY + r.maxY) / 2; if (cx < a.x || cx > z.x || cy < a.y || cy > z.y) fit(); }
+      if (!r) return;
+      const gone = r.maxX < a.x || r.minX > z.x || r.maxY < a.y || r.minY > z.y, hid = direct === 'sheet' && ((r.minX + r.maxX) / 2 < a.x || (r.minX + r.maxX) / 2 > z.x || (r.minY + r.maxY) / 2 < a.y || (r.minY + r.maxY) / 2 > z.y);
+      if (gone || hid) bringIn(r);
       return;
     }
     if (autoFitted()) { // 맞춘 그대로: 도면이 커져 넘치거나 훨씬 작아졌으면 다시 맞춤
@@ -125,6 +130,7 @@
   function duplicate(el) {
     const copy = D().create(el.kind, JSON.parse(JSON.stringify(el.p || {})), `${el.name} 복사`);
     copy.parts = JSON.parse(JSON.stringify(el.parts || []));
+    if (Array.isArray(el.ms) && el.ms.length) copy.ms = JSON.parse(JSON.stringify(el.ms));
     if (el.objId) copy.objId = el.objId;
     App.doc.transact('설계 복제', () => App.doc.add(copy));
     setCurrent(copy.id);
@@ -500,16 +506,29 @@
       <p class="props-meta">그림에서는 주황 돌리기 점(↻)을 끌어도 됩니다. 입체 그림에서는 X·Y·Z 세 방향으로 돌릴 수 있습니다.</p>`;
     // 모양 고치기
     const shape = `<div class="btn-row ds-ops">${q.s === 'bar' || q.s === 'arc' ? '' : '<button type="button" class="btn" data-act="ds-part-shape" title="둥글게(원·타원·모서리 R) · 사다리꼴·삼각형·육각형 같은 다각형 · 화살표·별… · 네모로 되돌리기">모양</button>'}${curved || tilt ? '' : '<button type="button" class="btn" data-act="ds-part-cut" title="한 방향으로 여러 조각으로 (같은 크기로, 또는 길이를 정해서)">자르기</button><button type="button" class="btn" data-act="ds-part-bend" title="정한 자리에서 끝 쪽을 꺾어 ㄱ자로">꺾기</button>'}<button type="button" class="btn" data-act="ds-part-array" title="같은 간격으로 여러 개 (선반 여러 단)">여러 개</button>${q.role === 'bar' && q.s !== 'rnd' ? '<button type="button" class="btn" data-act="ds-part-taper" title="막대 한쪽 끝을 가늘게 (테이퍼 다리)">테이퍼</button>' : ''}</div>`;
+    const vtab = q.s === 'poly' && Array.isArray(q.pts) && q.pts.length <= 24 && !rot2 ? vertexTable(q) : '';
     const shapeSum = q.s === 'poly' ? `다각형 · 꼭짓점 ${q.pts.length}개` : q.s === 'rnd' ? (q.full ? '원·타원' : `모서리 R${fmt(q.r)}`) : q.s === 'arc' ? '휘어 붙임' : q.s === 'bar' || q.role === 'bar' ? (q.tp > 0 && q.tp < 1 ? `막대 · 끝 ${Math.round(q.tp * 100)}%` : '막대') : '네모';
     const canMove = panel && !curved && !tilt;
     return `${head}
       ${secHtml('p-base', '이름·자재', joinSum([M.name, finName]), base)}
       ${secHtml('p-size', '크기', q.s === 'bar' ? `길이 ${fmt(D().lenOf(q))} mm` : partSize(q), size, true)}
+      ${vtab ? secHtml('p-vtx', '꼭짓점 치수', `${q.pts.length}개 · 숫자로 고치기`, vtab) : ''}
       ${secHtml('p-pos', '자리 · 옮기기', where.replace('자리 ', ''), pos, true)}
       ${secHtml('p-rot', '돌리기', rot2 ? '두 방향으로 돌림' : tilt ? `${fmt(Math.abs(q.rd))}° 기울임` : turned ? '돌림' : '반듯함', rot, turned)}
       ${secHtml('p-shape', '모양 고치기', shapeSum, shape)}
       ${canMove ? secHtml('p-mv', '3D에서 움직임 (문·서랍)', (MV.find((x) => x[0] === (q.mv || '')) || MV[0])[1], `<div class="field"><div class="field-row">${sel2('mv', MV, q.mv || '')}</div></div><p class="props-meta">문(경첩 방향)이나 서랍으로 정하면 3D 보기에서 열립니다.</p>`, !!q.mv) : ''}
       <div class="ds-part-foot"><button type="button" class="btn" data-act="ds-part-copy">부재 복제</button><button type="button" class="btn btn-danger" data-act="ds-part-del">부재 지우기</button></div>`;
+  }
+  /** 모양 판의 꼭짓점 치수 표: 뾰족한 꼭짓점 자리(조절점)를 모양의 왼쪽 아래에서 잰 가로·세로 mm, 둥글게 깎는 R, 다음 꼭짓점까지 변 길이.
+      칸을 고치면 그 꼭짓점만 옮겨짐 (그림에 적히는 변 길이·R과 같은 값) */
+  const AXLAB = { y: ['가로', '높이'], z: ['가로', '깊이'], x: ['깊이', '높이'] };
+  const ctrlBase = (q) => { const P = absPts(q); return [Math.min(...P.map((p) => p[0])), Math.min(...P.map((p) => p[1]))]; };
+  function vertexTable(q) {
+    const P = absPts(q), n = P.length, [bu, bv] = ctrlBase(q), [lu, lv] = AXLAB[q.ax || 'y'] || AXLAB.y, rv = Array.isArray(q.rv) ? q.rv : [];
+    const cell = (k, i, v, lab) => `<input type="text" inputmode="decimal" data-part="${k}${i}" value="${fmt(v).replace(/,/g, '')}" autocomplete="off" aria-label="꼭짓점 ${i + 1} ${lab} (mm)">`;
+    const rows = P.map((p, i) => { const nx = P[(i + 1) % n]; return `<tr><th scope="row">${i + 1}</th><td>${cell('vu', i, p[0] - bu, lu)}</td><td>${cell('vv', i, p[1] - bv, lv)}</td><td>${cell('vr', i, Math.round(Math.min(+rv[i] || 0, maxRound(P, i))), '둥글게 R')}</td><td class="ds-vt-l">${fmt(Math.hypot(nx[0] - p[0], nx[1] - p[1]))}</td></tr>`; }).join('');
+    return `<div class="ds-vtab-wrap"><table class="ds-vtab"><thead><tr><th>점</th><th>${lu}</th><th>${lv}</th><th>R</th><th>→변</th></tr></thead><tbody>${rows}</tbody></table></div>
+      <p class="props-meta">뾰족한 꼭짓점 자리를 모양의 왼쪽 아래에서 잰 mm입니다. 칸을 고치면 그 꼭짓점만 옮겨집니다. R은 그 꼭짓점을 둥글게 깎는 반지름, ‘→변’은 다음 꼭짓점까지 길이 (그림에도 같은 값이 적힙니다).</p>`;
   }
   function toolHtml() {
     const t = App.ui.tool;
@@ -811,8 +830,9 @@
   const viewNow = () => DD().viewNow();
   const ORTHO = ['front', 'top', 'side'];
   const dragged = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) > (App.pointerTouch ? 8 : 4);
-  /** 지금 배율에서 붙는 간격(mm): 화면 5px(손가락은 8px)쯤 되는 1·5·10·50·100 */
-  const grid = () => { const s = App.plan.view.scale, min = App.pointerTouch ? 8 : 5; return [1, 5, 10, 50, 100].find((g) => g * s >= min) || 100; };
+  /** 끌 때 붙는 간격(mm): 크게 확대하면 1·5, 그 밖에는 늘 10 — 화면 5px(손가락은 8px)쯤.
+      (3.15: 예전에는 멀리서 보면 50·100mm씩 붙어 573 같은 치수는 확대해야만 맞출 수 있었음. 지금은 10mm씩 + 다른 꼭짓점·면에 줄 맞춤) */
+  const grid = () => { const s = App.plan.view.scale, min = App.pointerTouch ? 8 : 5; return [1, 5].find((g) => g * s >= min) || 10; };
   const snapTo = (v, g) => Math.round(v / g) * g;
   const r1 = (v) => Math.round(v * 10) / 10;
   const POS = ['x', 'y', 'z'], SIZE = ['w', 'd', 'h'];
@@ -1165,10 +1185,22 @@
         const one = o.s === 'box' && !D().rotated(o) && (!D().tilted(o) || o.ra === axk), nrm = ((((tot + 180) % 360) + 360) % 360) - 180;
         g.text = one ? (Math.abs(nrm) < 0.05 ? '곧게 (0°)' : `기울기 ${fmt(nrm)}°`) : `${d > 0 ? '+' : ''}${fmt(d)}° 돌림`;
       } else if (g.kind === 'vtx') { // 다각형 꼭짓점 (변 가운데를 끌면 그 자리에 꼭짓점이 생김)
-        const base = g.orig, [ku, kv] = D().planeOf(base), lo = [base.x, base.y, base.z], abs = absPts(base), i = g.h.i;
-        abs[i] = [r1(snap1(g.el, g.id, ku, abs[i][0] + du, step, tol, ev.alt, guides)), r1(snap1(g.el, g.id, kv, abs[i][1] + dv, step, tol, ev.alt, guides))];
+        const base = g.orig, [ku, kv] = D().planeOf(base), abs = absPts(base), i = g.h.i, n = abs.length, o0 = abs[i].slice();
+        // 붙는 차례: 거의 안 움직인 쪽은 그대로 → 같은 모양의 다른 꼭짓점과 가로·세로 줄 맞춤(수평·수직) → 다른 부재의 면 → 간격
+        const lineUp = (k, val) => { if (ev.alt) return null; let best = null; abs.forEach((p, j) => { if (j === i) return; const d = p[k] - val; if (Math.abs(d) <= tol && (!best || Math.abs(d) < Math.abs(best.d) - 1e-9)) best = { d, j }; }); return best; };
+        const pick1 = (k, axis, d0) => {
+          if (Math.abs(d0) < dz && !ev.alt) return { v: o0[k], keep: true };
+          const a = lineUp(k, o0[k] + d0);
+          if (a) { guides.push({ axis, at: o0[k] + d0 + a.d, vx: a.j }); return { v: o0[k] + d0 + a.d, j: a.j }; }
+          return { v: snap1(g.el, g.id, axis, o0[k] + d0, step, tol, ev.alt, guides) };
+        };
+        const U = pick1(0, ku, du), V = pick1(1, kv, dv);
+        abs[i] = [r1(U.v), r1(V.v)];
         next = refit(base, abs);
-        g.text = `꼭짓점 ${fmt(abs[i][0] - lo[ku])}, ${fmt(abs[i][1] - lo[kv])}`;
+        // 글: 꼭짓점 치수 표와 같은 값(조절점들의 왼쪽 아래에서 잰 가로·세로)과 줄을 맞춘 꼭짓점
+        const bu = Math.min(...abs.map((p) => p[0])), bv = Math.min(...abs.map((p) => p[1]));
+        const lev = V.j != null ? ` · 점 ${V.j + 1}과 수평` : '', plb = U.j != null ? ` · 점 ${U.j + 1}과 수직` : '';
+        g.text = `점 ${i + 1} · ${fmt(abs[i][0] - bu)}, ${fmt(abs[i][1] - bv)}${lev}${plb}`;
       } else if (g.kind === 'bend') { // 휜 변: 호 꼭대기를 끌어 휘는 정도 (변과 직각 방향으로 움직인 만큼, 0 가까이면 곧게)
         const P = absPts(o), i = g.h.i, A = P[i], B = P[(i + 1) % P.length], Lc = Math.hypot(B[0] - A[0], B[1] - A[1]) || 1, nx = -(B[1] - A[1]) / Lc, ny = (B[0] - A[0]) / Lc;
         let sv = ((Array.isArray(o.bw) && +o.bw[i]) || 0) + du * nx + dv * ny;
@@ -1309,6 +1341,8 @@
         }
         ctx.restore();
       }
+      const pq = sel ? userParts(el).find((x) => x.id === sel) : null;
+      if (pq && pq.s === 'poly' && !D().rotated(pq)) polyDims(plan, el, pq, hs);
       const TEAL = plan.colors.accent || '#0b7285';
       hs.forEach((k) => {
         ctx.save();
@@ -1389,6 +1423,69 @@
     }
   }
 
+  const UIFONT = 'system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans KR", sans-serif';
+  /** 글자 상자 (흰 바탕 둥근 네모 + 글자) — 종이 좌표, px는 화면 1픽셀 */
+  function pill(ctx, t, x, y, px, col, bg = 'rgba(255,255,255,0.92)') {
+    const w = ctx.measureText(t).width + 8 * px, h = 15 * px;
+    ctx.fillStyle = bg; ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x - w / 2, y - h / 2, w, h, 4 * px); else ctx.rect(x - w / 2, y - h / 2, w, h); ctx.fill();
+    ctx.fillStyle = col; ctx.fillText(t, x, y + 0.5 * px);
+    return w;
+  }
+  /** 선분 a→b에서 네모 r 안에 드는 부분 [t0, t1] (없으면 null) */
+  function clipSeg(a, b, r) {
+    let t0 = 0, t1 = 1;
+    const dx = b.x - a.x, dy = b.y - a.y;
+    for (const [p, q] of [[-dx, a.x - r.x0], [dx, r.x1 - a.x], [-dy, a.y - r.y0], [dy, r.y1 - a.y]]) {
+      if (Math.abs(p) < 1e-12) { if (q < 0) return null; continue; }
+      const t = q / p;
+      if (p < 0) { if (t > t1) return null; if (t > t0) t0 = t; } else { if (t < t0) return null; if (t < t1) t1 = t; }
+    }
+    return t1 > t0 ? [t0, t1] : null;
+  }
+  /** 고른 모양 판의 치수: 뾰족한 꼭짓점 자리를 이은 가는 점선(둥근 꼭짓점의 점이 왜 윤곽 밖에 있는지), 변마다 길이(꼭짓점에서 꼭짓점까지),
+      둥근 꼭짓점의 R(실제로 깎이는 반지름). 꼭짓점을 끄는 동안에도 따라 바뀜.
+      글자는 변의 보이는 부분 가운데 바깥쪽에 (확대해도 화면 안에), 손잡이·다른 글자와 겹치면 안쪽으로, 그래도 겹치면 뺌 */
+  function polyDims(plan, el, q, hs = []) {
+    const view = FACE_VIEW[q.ax] || 'front';
+    if (!shownViews().includes(view) || !Array.isArray(q.pts) || q.pts.length < 3 || q.pts.length > 40) return;
+    const ctx = plan.ctx, sc = plan.view.scale, px = 1 / sc, L = DD().layout(el), P = absPts(q), n = P.length, S = P.map(([u, v]) => DD().paperOf(L, view, u, v));
+    const area = S.reduce((t, p, i) => { const r = S[(i + 1) % n]; return t + p.x * r.y - r.x * p.y; }, 0), sg = area >= 0 ? 1 : -1; // 종이 좌표에서 바깥쪽 = sg·(dy, −dx)
+    const vr = plan.view.worldRect(plan.width, plan.height), ins = plan.insets || {};
+    const qb = document.getElementById('dsQuick'), qh = qb && !qb.hidden ? (qb.offsetHeight || 54) + 8 : 0;
+    const box = { x0: vr.minX + ((ins.left || 0) + 6) * px, x1: vr.maxX - ((ins.right || 0) + 6) * px, y0: vr.minY + ((ins.top || 0) + 6) * px, y1: vr.maxY - ((ins.bottom || 0) + qh + 6) * px };
+    // 손잡이 자리: 둥근 것(화살표·돌리기·꼭짓점)은 원, 변 가운데는 네모 — 글자 상자와 겹치는지
+    const placed = hs.map((k) => { const r = (k.kind === 'arw' || k.kind === 'turn' ? 14 : k.kind === 'mid' ? 6 : 9.5) * px; return k.kind === 'mid' ? { x0: k.x - r, x1: k.x + r, y0: k.y - r, y1: k.y + r } : { cx: k.x, cy: k.y, r }; });
+    const meets = (r, o) => { if (o.r == null) return r.x0 < o.x1 && r.x1 > o.x0 && r.y0 < o.y1 && r.y1 > o.y0; const dx = Math.max(r.x0 - o.cx, 0, o.cx - r.x1), dy = Math.max(r.y0 - o.cy, 0, o.cy - r.y1); return dx * dx + dy * dy < o.r * o.r; };
+    const put = (t, x, y, col) => {
+      const w = ctx.measureText(t).width + 8 * px, h = 15 * px, r = { x0: x - w / 2, x1: x + w / 2, y0: y - h / 2, y1: y + h / 2 };
+      if (r.x0 < box.x0 || r.x1 > box.x1 || r.y0 < box.y0 || r.y1 > box.y1 || placed.some((o) => meets(r, o))) return false;
+      placed.push(r); pill(ctx, t, x, y, px, col);
+      return true;
+    };
+    ctx.save();
+    if (D().curvy(q)) { ctx.strokeStyle = 'rgba(232,89,12,0.5)'; ctx.lineWidth = 1 * px; ctx.setLineDash([4 * px, 3 * px]); ctx.beginPath(); S.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y))); ctx.closePath(); ctx.stroke(); ctx.setLineDash([]); }
+    ctx.font = `700 ${11 * px}px ${UIFONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (let i = 0; i < n; i++) {
+      const a = S[i], b = S[(i + 1) % n], sl = Math.hypot(b.x - a.x, b.y - a.y), cl = sl > 0 ? clipSeg(a, b, box) : null;
+      if (!cl || (cl[1] - cl[0]) * sl < 34 * px) continue; // 화면에 보이는 부분이 너무 짧음
+      const t = fmt(Math.hypot(P[(i + 1) % n][0] - P[i][0], P[(i + 1) % n][1] - P[i][1])), tw = ctx.measureText(t).width + 8 * px;
+      const nx = (sg * (b.y - a.y)) / sl, ny = (-sg * (b.x - a.x)) / sl, tm = (cl[0] + cl[1]) / 2, mx = a.x + (b.x - a.x) * tm, my = a.y + (b.y - a.y) * tm;
+      const [au, av, curved] = edgeMid(q, P, i), ap = curved ? DD().paperOf(L, view, au, av) : null, bo = ap ? (ap.x - (a.x + b.x) / 2) * nx + (ap.y - (a.y + b.y) / 2) * ny : 0; // 휜 변: 호가 나간 만큼 비켜서
+      const off = 8 * px + Math.abs(nx) * tw / 2 + Math.abs(ny) * 7.5 * px, span = cl[1] - cl[0];
+      // 바깥쪽 가운데 → 바깥쪽에서 변을 따라 조금씩 비켜 → 안쪽 (작게 보여 손잡이가 몰려 있어도 어딘가엔 나오게)
+      const tries = [0, -0.2, 0.2, -0.34, 0.34, -0.44, 0.44].map((d) => tm + d * span);
+      [[1, 0], [1, 12], [-1, 0], [-1, 12]].some(([sd, ex]) => tries.some((tt) => { const o = off + ex * px + Math.max(0, sd * bo); return put(t, a.x + (b.x - a.x) * tt + sd * nx * o, a.y + (b.y - a.y) * tt + sd * ny * o, '#c2410c'); }));
+    }
+    if (Array.isArray(q.rv)) q.rv.forEach((r, i) => { // 둥근 꼭짓점: 호 안쪽에 R (실제로 깎이는 반지름), 자리가 없으면 조절점 바깥에
+      if (!(r > 0)) return;
+      const f = D().filletPts(P[(i + n - 1) % n], P[i], P[(i + 1) % n], r), bw = Array.isArray(q.bw) ? q.bw : [];
+      if (!f || Math.abs(+bw[(i + n - 1) % n] || 0) > 0.05 || Math.abs(+bw[i] || 0) > 0.05) return;
+      const m = f[Math.floor(f.length / 2)], mp = DD().paperOf(L, view, m[0], m[1]), vp = S[i], dl = Math.hypot(mp.x - vp.x, mp.y - vp.y) || 1, ux = (mp.x - vp.x) / dl, uy = (mp.y - vp.y) / dl;
+      const t = `R${fmt(Math.round(Math.min(r, maxRound(P, i))))}`;
+      [[mp, 16], [mp, 30], [vp, -22]].some(([o, k]) => put(t, o.x + ux * k * px, o.y + uy * k * px, '#7048e8'));
+    });
+    ctx.restore();
+  }
   /** 그리기 도구 공통: 어느 그림에서 시작했는지와 그 그림의 두 축 값 (그림 하나를 볼 때는 그 그림에서만) */
   function startAt(el, ev) {
     const B = D().build(el), v = viewNow();
@@ -1486,10 +1583,12 @@
     if (view === 'side') return [w.x - s2.w - G + m[1], -w.y + m[2]];
     return [w.x + m[0], -w.y + m[2]];
   }
+  /** 입체(3D 작업 화면)에서 그리는 중인지 — 점 찍기·완료·점 지우기는 design-3d가 받음 */
+  const pen3d = () => !!(App.design3d && App.design3d.active() && App.design3d.pen);
   class DPen {
     constructor() { this.pts = []; this.view = null; this.L = null; this.hov = null; this.press = null; this.lastUp = null; }
-    activate() { this.pts = []; this.view = null; this.L = null; this.hov = null; this.press = null; this.lastUp = null; quickKey = ''; renderQuick(); }
-    deactivate() { this.pts = []; quickKey = ''; }
+    activate() { this.pts = []; this.view = null; this.L = null; this.hov = null; this.press = null; this.lastUp = null; if (App.design3d && App.design3d.pen) App.design3d.pen.reset(); quickKey = ''; renderQuick(); }
+    deactivate() { this.pts = []; if (App.design3d && App.design3d.pen) App.design3d.pen.reset(); quickKey = ''; }
     /** 눌린 자리의 점: 간격에 붙이고, 앞 점에서 가로·세로·45°쯤이면 그 방향으로, 처음 점 가까이면 처음 점 (닫힘) */
     pick(ev) {
       const el = cur();
@@ -1502,13 +1601,25 @@
       }
       const L = this.L || DD().layout(el), raw = axesAt(L, view, ev.world), sc = App.plan.view.scale, g = ev.alt ? 1 : grid();
       if (this.pts.length >= 3) { const f = this.pts[0], fp = DD().paperOf(L, view, f[0], f[1]); if (Math.hypot(fp.x - ev.world.x, fp.y - ev.world.y) < hitPx() / sc) return { view, L, at: f.slice(), close: true }; }
-      let at = [snapTo(raw[0], g), snapTo(raw[1], g)];
-      const last = this.pts[this.pts.length - 1];
+      let at = [snapTo(raw[0], g), snapTo(raw[1], g)], diag = false;
+      const last = this.pts[this.pts.length - 1], lines = [];
       if (last && !ev.alt) { // 앞 점에서 가로·세로·45°에 가까우면 그 방향으로 (길이는 그대로)
         const dx = raw[0] - last[0], dy = raw[1] - last[1], len = Math.hypot(dx, dy), ang = Math.atan2(dy, dx), k = Math.round(ang / (Math.PI / 4)) * (Math.PI / 4);
-        if (len > 1 && Math.abs(ang - k) < (6 * Math.PI) / 180) { const l2 = snapTo(len, g); at = [r1(last[0] + Math.cos(k) * l2), r1(last[1] + Math.sin(k) * l2)]; if (Math.abs(Math.cos(k)) < 1e-6) at[0] = last[0]; if (Math.abs(Math.sin(k)) < 1e-6) at[1] = last[1]; }
+        if (len > 1 && Math.abs(ang - k) < (6 * Math.PI) / 180) {
+          const l2 = snapTo(len, g); at = [r1(last[0] + Math.cos(k) * l2), r1(last[1] + Math.sin(k) * l2)];
+          if (Math.abs(Math.cos(k)) < 1e-6) at[0] = last[0]; else if (Math.abs(Math.sin(k)) < 1e-6) at[1] = last[1]; else diag = true;
+        }
       }
-      return { view, L, at };
+      if (!ev.alt && !diag && this.pts.length >= 2) { // 앞서 찍은 점(앞 점 말고)과 가로·세로 줄 맞춤: 네모·대칭 모양이 정확히 닫히게
+        const tol = (App.pointerTouch ? 10 : 6) / sc;
+        [0, 1].forEach((k) => {
+          if (last && at[k] === last[k]) return; // 앞 점과 같은 줄로 이미 맞춤
+          let best = null;
+          this.pts.slice(0, -1).forEach((p) => { const d = Math.abs(p[k] - raw[k]); if (d <= tol && (!best || d < best.d)) best = { d, p }; });
+          if (best) { at[k] = best.p[k]; lines.push({ k, p: best.p }); }
+        });
+      }
+      return { view, L, at, lines };
     }
     hover(ev) { if (!ev) { this.hov = null; render(); return; } this.hov = this.pts.length ? this.pick(ev) : null; render(); }
     down(ev) {
@@ -1537,11 +1648,12 @@
       quickKey = ''; renderQuick(); render();
     }
     /** 점 하나 지우기 (없으면 false) */
-    undo() { if (!this.pts.length) return false; this.pts.pop(); if (!this.pts.length) { this.view = null; this.L = null; } quickKey = ''; renderQuick(); render(); return true; }
+    undo() { if (pen3d()) return App.design3d.pen.undo(); if (!this.pts.length) return false; this.pts.pop(); if (!this.pts.length) { this.view = null; this.L = null; } quickKey = ''; renderQuick(); render(); return true; }
     cancel() { this.press = null; render(); }
-    escape() { if (!this.pts.length) return false; this.pts = []; this.view = null; this.L = null; quickKey = ''; renderQuick(); render(); return true; }
+    escape() { if (pen3d()) return App.design3d.pen.escape(); if (!this.pts.length) return false; this.pts = []; this.view = null; this.L = null; quickKey = ''; renderQuick(); render(); return true; }
     /** 닫아서 판으로: 다각형 판(그 그림을 보는 판, 두께는 고른 판재)을 넣고 고르기 도구로 */
     finish() {
+      if (pen3d()) return App.design3d.pen.finish();
       const el = cur();
       if (!el || this.pts.length < 3) { if (this.pts.length) App.ui.toast('점을 세 개 넘게 찍어야 모양이 됩니다.'); return false; }
       let P = this.pts.map((p) => p.slice());
@@ -1583,7 +1695,19 @@
       if (P.length >= 2) { ctx.beginPath(); P.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y))); if (h) ctx.lineTo(h.x, h.y); if (h && this.hov.close) ctx.closePath(); ctx.fillStyle = 'rgba(232,89,12,0.10)'; ctx.fill(); }
       ctx.strokeStyle = col; ctx.lineWidth = 2 * px; ctx.beginPath(); P.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y))); ctx.stroke();
       if (h && P.length) { ctx.setLineDash([6 * px, 4 * px]); ctx.beginPath(); ctx.moveTo(P[P.length - 1].x, P[P.length - 1].y); ctx.lineTo(h.x, h.y); ctx.stroke(); ctx.setLineDash([]); }
+      if (h && this.hov.lines && this.hov.lines.length) { // 앞서 찍은 점과 줄을 맞춘 자리: 분홍 점선
+        ctx.save(); ctx.strokeStyle = '#e64980'; ctx.lineWidth = 1.3 * px; ctx.setLineDash([5 * px, 4 * px]); ctx.beginPath();
+        this.hov.lines.forEach((ln) => { const a = DD().paperOf(L, view, ln.p[0], ln.p[1]); ctx.moveTo(a.x, a.y); ctx.lineTo(h.x, h.y); });
+        ctx.stroke(); ctx.restore();
+      }
       P.forEach((p, i) => { const r = (i === 0 ? (App.pointerTouch ? 11 : 8) : App.pointerTouch ? 6 : 4.5) * px; ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.fillStyle = i === 0 && this.hov && this.hov.close ? col : '#ffffff'; ctx.fill(); ctx.lineWidth = 2 * px; ctx.strokeStyle = col; ctx.stroke(); });
+      if (P.length >= 2) { // 찍은 변마다 길이 (그리는 동안 치수를 보며)
+        ctx.font = `700 ${10.5 * px}px ${UIFONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        for (let i = 0; i + 1 < P.length; i++) {
+          const a = P[i], b = P[i + 1], l = Math.hypot(b.x - a.x, b.y - a.y), A = this.pts[i], B = this.pts[i + 1];
+          if (l >= 40 * px) pill(ctx, fmt(Math.hypot(B[0] - A[0], B[1] - A[1])), (a.x + b.x) / 2 - ((b.y - a.y) / l) * 11 * px, (a.y + b.y) / 2 + ((b.x - a.x) / l) * 11 * px, px, '#c2410c');
+        }
+      }
       if (h && P.length) { // 앞 점에서 길이·각도
         const last = this.pts[this.pts.length - 1], dx = this.hov.at[0] - last[0], dy = this.hov.at[1] - last[1], t = this.hov.close ? '닫기' : `${fmt(Math.hypot(dx, dy))} · ${fmt(Math.round(((Math.atan2(dy, dx) * 180) / Math.PI) * 10) / 10)}°`;
         ctx.font = `700 ${12 * px}px system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans KR", sans-serif`; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
@@ -1593,6 +1717,181 @@
       }
       ctx.restore();
     }
+  }
+
+  /** 선이 서로 엇갈리는 다각형인지 */
+  const crossing = (P) => P.some((a, i) => P.some((c, j) => { if (Math.abs(i - j) < 2 || (i === 0 && j === P.length - 1) || (j === 0 && i === P.length - 1)) return false; const b = P[(i + 1) % P.length], d = P[(j + 1) % P.length], o = (p, q2, r) => Math.sign((q2[0] - p[0]) * (r[1] - p[1]) - (q2[1] - p[1]) * (r[0] - p[0])); return o(a, b, c) !== o(a, b, d) && o(c, d, a) !== o(c, d, b); }));
+  /** 입체에서 그린 모양: 점들(ax 면 두 축의 절대 mm)로 모양 판을 넣음 — 면 자리 a에서 out(±1) 쪽으로 고른 판재 두께만큼. 넣은 부재(없으면 null) */
+  function penShape(P0, ax, a, out) {
+    const el = cur();
+    if (!el || el.kind === 'model' || !Array.isArray(P0) || P0.length < 3 || !D().PLANE[ax]) return null;
+    let P = P0.map((p) => [r1(+p[0]), r1(+p[1])]);
+    if (signedArea(P) < 0) P = P.reverse(); // 반시계 차례로 맞춤
+    if (Math.abs(signedArea(P)) < 100) { App.ui.toast('넓이가 거의 없는 모양입니다. 점을 넓게 찍어 주세요.'); return null; }
+    const S = D().sheet(App.current.dsSheet || 'ply18'), t = S.t, a0 = out > 0 ? a : a - t;
+    const Q = D().polyOn(ax, '모양 판', S.id, P, a0, t), cross = crossing(P);
+    const made = addPart(el, { s: 'poly', n: '모양 판', m: S.id, x: Q.x, y: Q.y, z: Q.z, w: Q.w, d: Q.d, h: Q.h, pts: Q.pts, ...(ax === 'y' ? {} : { ax }), pg: true }, '모양 그리기');
+    App.ui.pickTool('dselect');
+    sel = made.id; formKey = ''; quickKey = '';
+    refreshPanes(); renderQuick(); render();
+    App.ui.toast(cross ? '선이 서로 엇갈려 있습니다 — 정면·평면·측면에서 꼭짓점을 끌어 고치세요.' : '모양 판을 넣었습니다 — 정면·평면·측면에서 꼭짓점을 끌어 고치거나, ‘편집’의 꼭짓점 치수에서 숫자로 고칩니다.');
+    return made;
+  }
+  /* ── 재기: 두 점을 차례로 누르거나 끌어 길이·가로·세로를 잼. 부재의 구석·꼭짓점(둥근 꼭짓점의 뾰족한 자리 포함)·변 가운데·변 위에 붙고(Alt는 붙지 않음),
+     아래 막대의 ‘남기기’로 그림·PDF에 치수(el.ms)로 남김. 남긴 치수의 숫자를 누르면 골라서 지움 ── */
+  let msel = null; // 고른 남긴 치수 id
+  let meas = null; // 지금 잰 것 (아직 남기지 않음): { view, a: [가로, 세로], b, ka, kb }
+  const measures = (el) => (el && Array.isArray(el.ms) ? el.ms : []);
+  const VIEW_AXN = { front: ['가로', '높이'], top: ['가로', '깊이'], side: ['깊이', '높이'] };
+  /** 재는 점: 가까운 구석·꼭짓점 → 변 가운데 → 변 위 → 간격. { at: [가로, 세로] mm, kind: 'pt'|'mid'|'edge'|'grid'|'free' } */
+  function measureSnap(el, view, w, free) {
+    const L = DD().layout(el), sc = App.plan.view.scale, R = hitPx() / sc, raw = axesAt(L, view, w);
+    if (free) return { at: [r1(raw[0]), r1(raw[1])], kind: 'free' };
+    const shapes = DD().orthoShapes(L, view, null), face = VIEW_AX[view];
+    let best = null;
+    const take = (p, kind, rank) => { const d = Math.hypot(p.x - w.x, p.y - w.y), sc2 = d + rank * R * 0.35; if (d <= R && (!best || sc2 < best.s)) best = { p, d, kind, s: sc2 }; };
+    shapes.forEach(({ q, poly }) => {
+      const n = poly.length;
+      poly.forEach((pp, i) => { take({ x: pp[0], y: pp[1] }, 'pt', 0); const r = poly[(i + 1) % n]; if (Math.hypot(r[0] - pp[0], r[1] - pp[1]) * sc > 36) take({ x: (pp[0] + r[0]) / 2, y: (pp[1] + r[1]) / 2 }, 'mid', 1); });
+      if (q.s === 'poly' && (q.ax || 'y') === face && !D().rotated(q)) absPts(q).forEach(([u, v]) => take(DD().paperOf(L, view, u, v), 'pt', 0)); // 둥근 꼭짓점의 뾰족한 자리
+    });
+    if (!best) shapes.forEach(({ poly }) => { // 변 위 (가장 가까운 점)
+      const n = poly.length;
+      poly.forEach((pp, i) => {
+        const r = poly[(i + 1) % n], dx = r[0] - pp[0], dy = r[1] - pp[1], l2 = dx * dx + dy * dy;
+        if (l2 < 1e-9) return;
+        const t = Math.max(0, Math.min(1, ((w.x - pp[0]) * dx + (w.y - pp[1]) * dy) / l2));
+        take({ x: pp[0] + dx * t, y: pp[1] + dy * t }, 'edge', 2);
+      });
+    });
+    if (best) { const a = axesAt(L, view, best.p); return { at: [r1(a[0]), r1(a[1])], kind: best.kind }; }
+    const g = grid();
+    return { at: [snapTo(raw[0], g), snapTo(raw[1], g)], kind: 'grid' };
+  }
+  /** 이 자리(종이)에 가까운 남긴 치수의 id */
+  /** 남긴 치수를 고르는 자리: 숫자(선 가운데 위의 글자)와 그 아래 선 가운데. 끝점은 비워 둠 — 같은 구석에서 또 잴 수 있게 */
+  function measureHit(el, w) {
+    const L = DD().layout(el), v = viewNow(), px = 1 / App.plan.view.scale, pad = (App.pointerTouch ? 10 : 4) * px;
+    let best = null, bd = Infinity;
+    measures(el).forEach((m) => {
+      if (v !== 'all' && m.v !== v) return;
+      const r = DD().measureAt(L, m);
+      if (!r) return;
+      let ang = Math.atan2(r.B.y - r.A.y, r.B.x - r.A.x);
+      if (ang > Math.PI / 2 + 1e-3) ang -= Math.PI; else if (ang < -Math.PI / 2 + 1e-3) ang += Math.PI;
+      const dx = w.x - (r.A.x + r.B.x) / 2, dy = w.y - (r.A.y + r.B.y) / 2, c = Math.cos(ang), sn = Math.sin(ang);
+      const lx = dx * c + dy * sn, ly = -dx * sn + dy * c, hw = ((fmt(r.len).length * 6.6 + 6) * px) / 2;
+      if (Math.abs(lx) > hw + pad || ly < -15 * px - pad || ly > pad) return;
+      const d = Math.hypot(lx, ly + 8 * px);
+      if (d < bd) { bd = d; best = m.id; }
+    });
+    return best;
+  }
+  /** 재는 점 표시: 구석·꼭짓점은 채운 동그라미, 변 가운데는 세모, 변 위는 가위표, 간격은 작은 십자 */
+  function snapMark(ctx, s, kind, px) {
+    const r = (App.pointerTouch ? 6.5 : 5) * px;
+    ctx.save(); ctx.setLineDash([]); ctx.lineWidth = 1.8 * px; ctx.strokeStyle = '#e8590c'; ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    if (kind === 'pt') { ctx.arc(s.x, s.y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.arc(s.x, s.y, r * 0.38, 0, Math.PI * 2); ctx.fillStyle = '#e8590c'; ctx.fill(); }
+    else if (kind === 'mid') { ctx.moveTo(s.x, s.y - r); ctx.lineTo(s.x + r * 0.95, s.y + r * 0.7); ctx.lineTo(s.x - r * 0.95, s.y + r * 0.7); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+    else if (kind === 'edge') { ctx.moveTo(s.x - r * 0.7, s.y - r * 0.7); ctx.lineTo(s.x + r * 0.7, s.y + r * 0.7); ctx.moveTo(s.x + r * 0.7, s.y - r * 0.7); ctx.lineTo(s.x - r * 0.7, s.y + r * 0.7); ctx.stroke(); }
+    else { ctx.moveTo(s.x - r * 0.6, s.y); ctx.lineTo(s.x + r * 0.6, s.y); ctx.moveTo(s.x, s.y - r * 0.6); ctx.lineTo(s.x, s.y + r * 0.6); ctx.stroke(); }
+    ctx.restore();
+  }
+  class DMeasure {
+    constructor() { this.reset(); }
+    reset() { this.press = null; this.start = null; this.first = null; this.drag = false; this.hov = null; }
+    activate() { this.reset(); meas = null; msel = null; quickKey = ''; renderQuick(); render(); }
+    deactivate() { this.reset(); meas = null; msel = null; quickKey = ''; render(); }
+    /** 이 자리의 재는 점 (view를 주면 그 그림에서) */
+    pt(ev, view0) {
+      const el = cur();
+      if (!el || el.kind === 'model') return null;
+      let view = view0 || (ORTHO.includes(viewNow()) ? viewNow() : null);
+      if (!view) { const h = DD().hit(el, ev.world, DD().layout(el).G * 0.45, viewNow()); if (!h || !ORTHO.includes(h.view)) return null; view = h.view; }
+      return { view, ...measureSnap(el, view, ev.world, ev.alt) };
+    }
+    hover(ev) {
+      this.hov = ev ? this.pt(ev, this.first && this.first.view) : null;
+      if (this.first && this.hov) { meas = { view: this.first.view, a: this.first.at, b: this.hov.at, ka: this.first.kind, kb: this.hov.kind, live: true }; renderQuick(); }
+      render();
+    }
+    down(ev) {
+      const el = cur();
+      if (!el || el.kind === 'model') { App.ui.toast(el ? '내려받은 3D 모델은 잴 수 없습니다.' : '먼저 ‘＋ 새 설계’로 설계물을 만드세요.'); return; }
+      this.press = ev; this.drag = false;
+      this.start = this.pt(ev, this.first && this.first.view);
+      this.hov = this.start; render();
+    }
+    move(ev) {
+      if (!this.press || !this.start) return;
+      if (!this.drag && !dragged(ev, this.press)) return;
+      this.drag = true; this.first = null;
+      const p = this.pt(ev, this.start.view);
+      if (!p) return;
+      this.hov = p; msel = null;
+      meas = { view: this.start.view, a: this.start.at, b: p.at, ka: this.start.kind, kb: p.kind };
+      renderQuick(); render();
+    }
+    up(ev) {
+      const press = this.press, start = this.start;
+      this.press = null; this.start = null;
+      if (!press) return;
+      if (this.drag) {
+        this.drag = false; this.hov = null;
+        if (meas && Math.hypot(meas.b[0] - meas.a[0], meas.b[1] - meas.a[1]) < 1) meas = null;
+        quickKey = ''; renderQuick(); render(); return;
+      }
+      const el = cur();
+      if (!this.first) {
+        const hm = el ? measureHit(el, ev.world) : null;
+        if (hm) { msel = msel === hm ? null : hm; meas = null; this.hov = null; quickKey = ''; renderQuick(); render(); return; }
+        if (!start) { App.ui.toast('정면도·평면도·측면도 안을 누르세요.'); return; }
+        this.first = start; meas = null; msel = null;
+      } else {
+        const p = this.pt(ev, this.first.view);
+        if (p && Math.hypot(p.at[0] - this.first.at[0], p.at[1] - this.first.at[1]) >= 1) meas = { view: this.first.view, a: this.first.at, b: p.at, ka: this.first.kind, kb: p.kind };
+        this.first = null;
+      }
+      this.hov = null; quickKey = ''; renderQuick(); render();
+    }
+    cancel() { this.press = null; this.start = null; this.drag = false; render(); }
+    escape() { if (this.first || meas || msel) { this.first = null; meas = null; msel = null; this.hov = null; quickKey = ''; renderQuick(); render(); return true; } return false; }
+    overlay(plan) {
+      const el = cur();
+      if (!el || !isMode()) return;
+      const ctx = plan.ctx, px = 1 / plan.view.scale, L = DD().layout(el), at = (view, p) => DD().paperOf(L, view, p[0], p[1]);
+      App.draw.worldTransform(plan);
+      if (meas) {
+        const A = at(meas.view, meas.a), B = at(meas.view, meas.b), du = meas.b[0] - meas.a[0], dv = meas.b[1] - meas.a[1];
+        ctx.save();
+        if (Math.abs(du) > 0.5 && Math.abs(dv) > 0.5) { ctx.strokeStyle = 'rgba(232,89,12,0.45)'; ctx.lineWidth = 1 * px; ctx.setLineDash([4 * px, 3 * px]); ctx.beginPath(); ctx.moveTo(A.x, A.y); ctx.lineTo(B.x, A.y); ctx.lineTo(B.x, B.y); ctx.stroke(); }
+        DD().measureLine(ctx, A, B, fmt(Math.hypot(du, dv)), px, '#e8590c');
+        ctx.restore();
+        snapMark(ctx, A, meas.ka, px); snapMark(ctx, B, meas.kb, px);
+      }
+      if (this.first) snapMark(ctx, at(this.first.view, this.first.at), this.first.kind, px);
+      if (this.hov && (!meas || meas.live || this.press)) snapMark(ctx, at(this.hov.view, this.hov.at), this.hov.kind, px);
+    }
+  }
+  /** 지금 잰 것을 치수로 남김 */
+  function measureKeep() {
+    const el = cur();
+    if (!el || !meas) return false;
+    const m = { id: uid(), v: meas.view, a: meas.a.slice(), b: meas.b.slice() };
+    patch(el, '치수 남기기', { ms: [...measures(el), m] }, true);
+    meas = null; msel = null; // 남긴 것은 파랗게 — 누르면 골라 지울 수 있음
+    quickKey = ''; renderQuick(); render();
+    return true;
+  }
+  /** 고른 남긴 치수를 지움 */
+  function measureDelete() {
+    const el = cur();
+    if (!el || !msel || !measures(el).some((m) => m.id === msel)) return false;
+    patch(el, '치수 지우기', { ms: measures(el).filter((m) => m.id !== msel) }, true);
+    msel = null;
+    quickKey = ''; renderQuick(); render();
+    return true;
   }
 
   /* ── 빠른 막대: 고른 부재를 바로 옮기고·돌리고·복제하고, 아무것도 안 골랐으면 부재 넣기 (휴대폰에서 속성 칸을 덜 열게) ── */
@@ -1989,20 +2288,40 @@
     const bar = document.getElementById('dsQuick');
     if (!bar) return;
     const el = isMode() ? cur() : null;
-    const pen = App.ui.tool === 'dpen';
-    const show = !!el && el.kind !== 'model' && (App.ui.tool === 'dselect' || pen) && viewNow() !== 'asm'; // 조립도는 보기만: 막대를 치워 그림을 넓게
+    const pen = App.ui.tool === 'dpen', mtool = App.ui.tool === 'dmeasure';
+    const show = !!el && el.kind !== 'model' && (App.ui.tool === 'dselect' || pen || mtool) && viewNow() !== 'asm'; // 조립도는 보기만: 막대를 치워 그림을 넓게
     if (bar.hidden !== !show) { bar.hidden = !show; quickKey = ''; if (App.plan) render(); }
     const stageEl = document.getElementById('stage');
     if (!show) { if (stageEl) stageEl.classList.remove('has-dsq'); if (App.ui.syncRow) App.ui.syncRow(); return; }
+    if (mtool) { // 재기: 잰 길이·가로·세로 · 남기기 / 고른 남긴 치수 지우기 · 그만
+      const T = App.tools.current, m = meas, first = !!(T && T.first), [lu, lv] = VIEW_AXN[m ? m.view : ORTHO.includes(viewNow()) ? viewNow() : 'front'];
+      const L2 = m ? Math.hypot(m.b[0] - m.a[0], m.b[1] - m.a[1]) : 0, du = m ? Math.abs(m.b[0] - m.a[0]) : 0, dv = m ? Math.abs(m.b[1] - m.a[1]) : 0;
+      const key = `ms|${el.id}|${m ? `${m.view}${m.a}${m.b}${m.live ? 1 : 0}` : ''}|${msel || ''}|${first}|${compactBar()}`;
+      if (stageEl) stageEl.classList.add('has-dsq');
+      if (key !== quickKey) {
+        quickKey = key;
+        bar.dataset.state = 'measure'; bar.classList.remove('is-open', 'is-addopen'); bar.classList.toggle('is-compact', compactBar());
+        const hint = m ? `<b class="ds-ms-len">${esc(fmt(L2))}</b><small>${esc(lu)} ${esc(fmt(du))} · ${esc(lv)} ${esc(fmt(dv))}</small>` : msel ? '남긴 치수를 골랐습니다' : first ? '끝 점을 누르세요' : '잴 두 점을 차례로 누르거나 끄세요';
+        bar.innerHTML = `<div class="ds-q-row ds-q-main ds-q-pen ds-q-ms">
+            <span class="ds-q-hint" role="status">${hint}</span>
+            ${m && !m.live ? '<button type="button" class="btn btn-primary" data-dq="ms-keep" title="이 치수를 도면·PDF에 남기기">남기기</button>' : ''}
+            ${msel && !m ? '<button type="button" class="btn btn-danger" data-dq="ms-del" title="고른 치수 지우기 (Delete)">지우기</button>' : ''}
+            <button type="button" class="btn ds-q-x" data-dq="ms-quit" aria-label="재기 그만" title="그만 (Esc)">✕</button>
+          </div>`;
+        document.documentElement.style.setProperty('--dsq-h', `${bar.offsetHeight || 54}px`);
+        if (App.ui.syncRow) App.ui.syncRow();
+      }
+      return;
+    }
     if (pen) { // 자유 모양 그리는 중: 점 수 · 점 지우기 · 완료 · 그만
-      const T = App.tools.current, n = T && T.pts ? T.pts.length : 0, key = `pen|${el.id}|${n}|${compactBar()}`;
+      const T = App.tools.current, in3 = pen3d(), n = in3 ? App.design3d.pen.count() : T && T.pts ? T.pts.length : 0, face = in3 && !!App.design3d.pen.plane(), key = `pen|${el.id}|${n}|${in3}|${face}|${compactBar()}`;
       if (stageEl) stageEl.classList.add('has-dsq');
       if (key !== quickKey) {
         quickKey = key;
         bar.dataset.state = 'pen'; bar.classList.remove('is-open', 'is-addopen'); bar.classList.toggle('is-compact', compactBar());
         bar.innerHTML = `<div class="ds-q-row ds-q-main ds-q-pen">
-            <span class="ds-q-hint" role="status">${n ? `점 ${n}개 · ${n >= 3 ? '처음 점을 누르면 닫힘' : '점을 더 찍으세요'}` : '도면에 점을 찍어 모양을 그립니다'}</span>
-            <button type="button" class="btn" data-dq="pen-undo" ${n ? '' : 'disabled'} title="마지막 점 지우기 (Backspace)">점 지우기</button>
+            <span class="ds-q-hint" role="status">${n ? `점 ${n}개 · ${n >= 3 ? '처음 점을 누르면 닫힘' : '점을 더 찍으세요'}` : in3 ? (face ? '그 면 위에 점을 찍으세요' : '그릴 면을 누르세요 · 끌면 돌려 봄') : '도면에 점을 찍어 모양을 그립니다'}</span>
+            <button type="button" class="btn" data-dq="pen-undo" ${n || face ? '' : 'disabled'} title="마지막 점 지우기 (Backspace)">점 지우기</button>
             <button type="button" class="btn btn-primary" data-dq="pen-done" ${n >= 3 ? '' : 'disabled'} title="닫아서 판으로 (Enter · 두 번 누르기)">완료</button>
             <button type="button" class="btn ds-q-x" data-dq="pen-quit" aria-label="그만 그리기" title="그만 (Esc)">✕</button>
           </div>`;
@@ -2177,6 +2496,9 @@
       case 'pen-undo': { const T = App.tools.current; return T && T.undo ? T.undo() : false; }
       case 'pen-done': { const T = App.tools.current; return T && T.finish ? T.finish() : false; }
       case 'pen-quit': { const T = App.tools.current; if (T && T.escape) T.escape(); App.ui.pickTool('dselect'); return true; }
+      case 'ms-keep': return measureKeep();
+      case 'ms-del': return measureDelete();
+      case 'ms-quit': { meas = null; msel = null; App.ui.pickTool('dselect'); return true; }
       case 'cut': return cutPart();
       case 'bend': return bendPart();
       case 'round': return roundPart();
@@ -2655,12 +2977,12 @@
 
   /* ── 서랍(속성·집계)을 여닫을 때, 창 크기가 바뀔 때: 휴대폰은 설계물 줄·빠른 막대를 접고 보이는 칸에 다시 맞춤 ── */
   let sheetTimer = 0;
-  function refitSoon(auto = autoFitted()) {
+  function refitSoon(auto = autoFitted(), how = false) {
     clearTimeout(sheetTimer);
     sheetTimer = setTimeout(() => {
       if (!isMode() || !cur()) return;
       if (App.design3d && App.design3d.active()) { App.design3d.refit(); return; }
-      if (auto) fit(); else keepInView();
+      if (auto) fit(); else keepInView(how);
     }, 140);
   }
   function syncSheet() {
@@ -2668,7 +2990,8 @@
     if (!stage || !sh) return;
     const open = !!(App.ui.mobile && App.ui.mobile.matches) && sh.isOpen(), was = stage.classList.contains('ds-sheet-open'), auto = autoFitted();
     if (was !== open) { stage.classList.toggle('ds-sheet-open', open); previewSync(); quickKey = ''; renderQuick(); }
-    refitSoon(auto || was !== open);
+    // 서랍을 여닫음: 맞춘 그대로였으면 남은 칸에 다시 맞추고, 손으로 확대해 둔 화면이면 배율은 그대로 (고른 부재만 보이게)
+    refitSoon(auto, was !== open ? 'sheet' : false);
   }
   /** 설계물이 하나도 없으면 가운데 안내 카드 */
   function syncEmpty() {
@@ -2700,7 +3023,9 @@
           <li>아래 막대: <b>90°</b> 세우기·눕히기(돌린 판·다각형은 지금 그림에서 90° 돌림), <b>복제</b>, <b>삭제</b>, <b>더보기</b>(조금씩 옮기기 · 여러 개 · 자르기 · 꺾기 · 모양 · 돌리기 · 테이퍼).</li>
           <li><b>모양</b>(더보기): 그림을 보고 21가지에서 고릅니다 — 사다리꼴·사선·삼각형·육각형·팔각형·집·ㄱ자·둥근 네모·아치·마름모·화살표·양쪽 화살표·꺾쇠·별·십자·ㄷ자·T자·하트·둥글게 (좌우·위아래 뒤집기, 모든 모서리 R). 바꾼 뒤 <b>꼭짓점을 끌어</b> 마음대로 고칩니다.</li>
           <li><b>꼭짓점을 누르면</b> 아래에 <b>R − · R ＋</b>(그 모서리만 둥글게)와 지우기, <b>변 가운데를 누르면</b> <b>곡선으로 · 반대로 · 점 넣기</b>가 나옵니다. 휜 변은 호 꼭대기의 마름모를 끌어 휘는 정도를 바꿉니다. 변 가운데를 끌면 그 자리에 꼭짓점이 생깁니다.</li>
-          <li><b>모양 그리기</b>: 왼쪽 도구 <b>모양</b>(P)을 고르고 꼭짓점을 차례로 찍습니다 (간격·가로세로·45°에 붙음, Alt는 자유롭게). <b>처음 점을 누르거나 완료</b>(Enter·두 번 누르기)로 닫으면 그 모양의 판이 생기고, 다른 부재와 겹치는 자리면 그 앞에 붙습니다. 잘못 찍은 점은 <b>점 지우기</b>(Backspace).</li>
+          <li>모양 판을 고르면 그림에 <b>변마다 길이</b>와 둥근 꼭짓점의 <b>R</b>이 적힙니다. 꼭짓점을 끌면 같은 판의 다른 꼭짓점과 <b>수평·수직</b>인 자리에 붙습니다 (분홍 점선). 숫자로 맞추려면 <b>편집 → 꼭짓점 치수</b> 표에서 꼭짓점마다 가로·높이·R을 고칩니다.</li>
+          <li><b>모양 그리기</b>: 왼쪽 도구 <b>모양</b>(P)을 고르고 꼭짓점을 차례로 찍습니다 (간격·가로세로·45°·앞서 찍은 점과 줄 맞춤에 붙음, Alt는 자유롭게 · 찍은 변마다 길이가 보임). <b>처음 점을 누르거나 완료</b>(Enter·두 번 누르기)로 닫으면 그 모양의 판이 생기고, 다른 부재와 겹치는 자리면 그 앞에 붙습니다. 잘못 찍은 점은 <b>점 지우기</b>(Backspace).</li>
+          <li><b>재기</b>(M): 두 점을 차례로 누르거나 끌면 길이·가로·세로가 나옵니다 (구석·꼭짓점·변 가운데·변 위에 붙음). <b>남기기</b>로 그림·PDF에 치수선을 남기고, 남긴 치수의 <b>숫자</b>를 누르면 골라서 <b>지우기</b>.</li>
           <li><b>테이퍼</b>로 다리 끝을 가늘게 합니다.</li>
           <li><b>문·서랍</b>: 판을 고르고 <b>더보기 → 문·서랍</b>에서 문(왼쪽·오른쪽 경첩)·서랍 앞판·서랍 통으로 정하면 <b>3D 보기</b>에서 열립니다 (속성의 ‘3D에서 움직임’과 같음). 빈 칸에 맞는 문짝·서랍은 빈 칸을 눌러 넣습니다.</li>
           <li>같은 자리를 다시 누르면 <b>뒤에 있는 부재</b>가 골라집니다.</li>
@@ -2713,7 +3038,8 @@
           <li><b>크기</b>: 주황 점을 끌어 그 면을 늘이고 줄이고, 위쪽 <b>↕</b> 점은 높이, 그 옆 <b>주황 돌리기 점</b>은 위에서 본 방향으로 돌립니다.</li>
           <li><b>옮기기</b>: 부재 가운데에서 뻗은 <b>X(빨강) · Y(초록) · Z(파랑)</b> 화살표 끝 점을 끌면 그 방향으로만 옮겨집니다 (10mm·다른 부재 면에 붙음, Alt는 1mm).</li>
           <li><b>돌리기</b>: 부재를 두른 <b>X · Y · Z 고리</b>를 끌면 그 축으로 돕니다 (5°씩 · 15°·90°에 붙음) — 세 방향 어디로든.</li>
-          <li>점을 끌지 않고 누르면 숫자로 넣습니다 (화살표는 옮길 거리, 고리는 돌리기 창).</li></ul>
+          <li>점을 끌지 않고 누르면 숫자로 넣습니다 (화살표는 옮길 거리, 고리는 돌리기 창).</li>
+          <li><b>모양</b> 도구를 고르면 입체에서 그립니다: 부재의 면을 누르고(청록 점선) 그 면 위에 점을 차례로 찍은 뒤 처음 점이나 <b>완료</b> — 그 면 앞에 모양 판이 생깁니다.</li></ul>
         <h3>5. 뽑기</h3>
         <ul><li><b>집계</b>에 부재표(부품 기호·재단 치수·원장 수·재료비), <b>설계도면</b>(PDF: 도면 · 틀 도면 · 조립도 · 부재표)·DXF·CSV. <b>사물로 등록</b>하면 인테리어·조감도 도면에 놓을 수 있습니다.</li>
           <li>재단한 판에 부품 기호를 적어 두고 <b>조립</b> 그림대로 맞추면 됩니다 (벌린 거리는 보기 좋게 잡은 것).</li></ul>
@@ -2725,7 +3051,10 @@
   /** 보는 그림 바꾸기 (정면·평면·측면·입체·전체·조립) */
   function setView(v, doFit = true) {
     if (!DD().VIEWS.includes(v)) return;
-    if (v === 'asm' && ['dbox', 'dbar', 'dled', 'dpen'].includes(App.ui.tool)) App.ui.pickTool('dselect'); // 조립도는 보기만: 그리기 도구는 내려놓음
+    if (v === 'asm' && ['dbox', 'dbar', 'dled', 'dpen', 'dmeasure'].includes(App.ui.tool)) App.ui.pickTool('dselect'); // 조립도는 보기만: 그리기 도구는 내려놓음
+    if (v === 'iso' && App.ui.tool === 'dmeasure') App.ui.pickTool('dselect'); // 재기는 정면·평면·측면에서
+    if (App.design3d && App.design3d.pen && v !== 'iso') App.design3d.pen.reset(); // 입체에서 그리던 모양은 버림
+    if (v !== App.current.designView) { meas = null; msel = null; const T = App.tools.current; if (T && T.first) T.first = null; }
     App.current.designView = v;
     App.ui.emit('current');
     syncBar();
@@ -3020,14 +3349,41 @@
       if (Number.isNaN(v)) { formKey = ''; refreshPanes(); return; }
       if (k === 'rd') { const rd = ((((v + 180) % 360) + 360) % 360) - 180; setPart(el, sel, Math.abs(rd) > 0.05 ? { rd: Math.round(rd * 10) / 10 } : { ra: undefined, rd: undefined }, '기울기 바꾸기'); formKey = ''; quickKey = ''; refreshPanes(); renderQuick(); return; }
       if (k === 'tp100') { const pc = Math.max(20, Math.min(100, v)); setPart(el, sel, { tp: pc >= 99.5 ? undefined : Math.round(pc) / 100 }, '막대 끝 굵기'); formKey = ''; refreshPanes(); return; }
+      const vm = /^v([uvr])(\d+)$/.exec(k);
+      if (vm && q.s === 'poly') { // 꼭짓점 치수 표: 그 꼭짓점의 자리(왼쪽 아래 기준)·둥글게 R
+        const i = +vm[2], P = absPts(q), n = P.length;
+        if (i >= n) return;
+        if (vm[1] === 'r') {
+          const bw = Array.isArray(q.bw) ? q.bw : [];
+          if (v > 0 && (Math.abs(+bw[(i + n - 1) % n] || 0) > 0.05 || Math.abs(+bw[i] || 0) > 0.05)) { App.ui.toast('휜 변에 닿은 꼭짓점은 둥글게 할 수 없습니다 (그 변을 곧게 한 뒤에).'); formKey = ''; refreshPanes(); return; }
+          const rmax = Math.floor(maxRound(P, i)), rad = Math.max(0, Math.min(rmax, Math.round(v)));
+          if (v > rmax + 0.5) App.ui.toast(rmax < 1 ? '이 꼭짓점은 곧게 이어져 있어 둥글게 할 수 없습니다.' : `이 꼭짓점은 가장 크게 R${fmt(rmax)}까지입니다.`);
+          const rv = Array.isArray(q.rv) && q.rv.length === n ? q.rv.slice() : P.map(() => 0);
+          rv[i] = rad;
+          setPart(el, sel, refit(q, P, { rv: rv.some((x) => x > 0) ? rv : undefined }), rad ? '모서리 둥글게' : '모서리 뾰족하게');
+        } else {
+          const [bu, bv] = ctrlBase(q), c = vm[1] === 'u' ? 0 : 1;
+          P[i] = P[i].slice(); P[i][c] = r1((c ? bv : bu) + v);
+          if (P.some((p, j) => j !== i && Math.hypot(p[0] - P[i][0], p[1] - P[i][1]) < 1)) { App.ui.toast('다른 꼭짓점과 같은 자리입니다.'); formKey = ''; refreshPanes(); return; }
+          setPart(el, sel, refit(q, P), '꼭짓점 옮기기');
+        }
+        render();
+        return;
+      }
       if (q.s === 'poly' && ['w', 'd', 'h'].includes(k)) { // 다각형: 윤곽이 놓인 면의 치수를 바꾸면 윤곽이 그 비율로, 미는 쪽 치수는 두께
         const [ku, kv, ka] = D().planeOf(q), i = SIZE.indexOf(k), nv = Math.max(1, v);
         if (i === ka) setPart(el, sel, { [k]: nv });
         else if (!D().curvy(q)) { const fct = nv / Math.max(1, q[k]); setPart(el, sel, { [k]: nv, pts: q.pts.map(([u, w2]) => (i === ku ? [r1(u * fct), w2] : [u, r1(w2 * fct)])) }); }
-        else { // 둥근 모서리·휜 변이 있으면: 조절점을 그 비율로 늘이고(휜 깊이는 변 방향에 맞춰) 둘러싼 네모를 다시
-          const lo = [q.x, q.y, q.z], fct = nv / Math.max(1, q[k]), abs = absPts(q).map(([u, w2]) => (i === ku ? [lo[ku] + (u - lo[ku]) * fct, w2] : [u, lo[kv] + (w2 - lo[kv]) * fct]));
-          const bw = Array.isArray(q.bw) ? q.bw.map((b2, j) => { const A = abs[j], B = abs[(j + 1) % abs.length], L = Math.hypot(B[0] - A[0], B[1] - A[1]) || 1, nk = i === ku ? -(B[1] - A[1]) / L : (B[0] - A[0]) / L; return r1(b2 * (1 + (fct - 1) * nk * nk)); }) : undefined;
-          setPart(el, sel, refit(q, abs, { bw }));
+        else { // 둥근 모서리·휜 변이 있으면: 조절점을 그 비율로 늘이고(휜 깊이는 변 방향에 맞춰) 둘러싼 네모를 다시.
+          // 둥근 반지름은 그대로라 윤곽이 꼭 그 비율로 늘지는 않음 → 적은 치수와 맞을 때까지 비율을 몇 번 고쳐 셈 (3.15: 적은 값과 실제 크기가 어긋나던 것)
+          const lo = [q.x, q.y, q.z], P0 = absPts(q), at = (fct) => {
+            const abs = P0.map(([u, w2]) => (i === ku ? [lo[ku] + (u - lo[ku]) * fct, w2] : [u, lo[kv] + (w2 - lo[kv]) * fct]));
+            const bw = Array.isArray(q.bw) ? q.bw.map((b2, j) => { const A = abs[j], B = abs[(j + 1) % abs.length], L = Math.hypot(B[0] - A[0], B[1] - A[1]) || 1, nk = i === ku ? -(B[1] - A[1]) / L : (B[0] - A[0]) / L; return r1(b2 * (1 + (fct - 1) * nk * nk)); }) : undefined;
+            return refit(q, abs, { bw });
+          };
+          let f0 = nv / Math.max(1, q[k]), r0 = at(f0);
+          for (let it = 0; it < 6 && Math.abs(r0[k] - nv) > 0.25; it++) { const f1 = f0 * (nv / Math.max(1, r0[k])); if (!Number.isFinite(f1) || f1 <= 0) break; f0 = f1; r0 = at(f0); }
+          setPart(el, sel, r0);
         }
         return;
       }
@@ -3044,6 +3400,7 @@
     App.tools.register('dbar', () => new DDraw(true));
     App.tools.register('dled', () => new DDraw('led'));
     App.tools.register('dpen', () => new DPen());
+    App.tools.register('dmeasure', () => new DMeasure());
     const bar = document.getElementById('designBar');
     if (bar) bar.addEventListener('click', (e) => {
       const b = e.target.closest('[data-design], [data-act]');
@@ -3141,7 +3498,10 @@
       if (isMode()) {
         formKey = ''; refreshPanes();
         // 그리기 도구(판·막대·LED)는 정면·평면·측면에서 끌어 그림: 입체(3D)에서 고르면 정면도로
-        if (['iso', 'asm'].includes(viewNow()) && ['dbox', 'dbar', 'dled', 'dpen'].includes(App.ui.tool)) { setView('front'); App.ui.toast('그리기는 정면·평면·측면에서 합니다 — 정면도로 바꿨습니다.'); }
+        const can3d = viewNow() === 'iso' && App.design3d && App.design3d.active() && App.design3d.state().gl && cur() && D().build(cur()).parts.length;
+        if (App.ui.tool === 'dpen' && can3d) App.ui.toast('입체에서 그립니다 — 그릴 면(부재의 면)을 누르고 그 위에 점을 차례로 찍으세요. 끌면 돌려 봅니다.');
+        else if (['iso', 'asm'].includes(viewNow()) && ['dbox', 'dbar', 'dled', 'dpen'].includes(App.ui.tool)) { setView('front'); App.ui.toast('그리기는 정면·평면·측면에서 합니다 — 정면도로 바꿨습니다.'); }
+        if (['iso', 'asm'].includes(viewNow()) && App.ui.tool === 'dmeasure') { setView('front'); App.ui.toast('재기는 정면·평면·측면에서 합니다 — 정면도로 바꿨습니다.'); }
       }
       renderQuick();
     });
@@ -3170,6 +3530,8 @@
   App.designUI = {
     init, renderProps, renderSummary, newDialog, openModel, open3d, toObject, toEstimate, add, remove, duplicate, explode, setCurrent, deletePart, addPart, setParam, act,
     selected: () => sel,
+    /** 재기: 고른 남긴 치수 id · 지금 잰 것 · 남기기 · 지우기 */
+    measureSel: () => msel, measureNow: () => (meas ? { view: meas.view, a: meas.a.slice(), b: meas.b.slice() } : null), measureKeep, measureDelete, penShape,
     /** 설계 종류의 화면(design-art-ui.js)이 쓰는 도구 */
     x: {
       patch, askNumber, calc, fmt, esc, numField, segHtml, segOn, segVal, autoFitted, refitSoon,

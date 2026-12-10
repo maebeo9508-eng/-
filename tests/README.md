@@ -24,6 +24,7 @@ for t in unit_golden unit_engine unit_art unit_shape unit_asm unit_more unit_fre
 
 ```bash
 (cd www && python3 -m http.server 8765 --bind 127.0.0.1 &)
+node tests/check86.js        # 3.15: 모양 판의 실제 범위(예전 도면 맞춤·돌린 판 자리 그대로)·꼭짓점 끌 때 화면 그대로·줄 맞춤·꼭짓점 치수 표·재기 도구·입체에서 모양 그리기 (휴대폰 + PC)
 node tests/check85.js        # 3.14: 모드마다 따로인 도면(나누기·지우기·백업)·속성 서랍·부재 편집 칸·3D 옮기기·돌리기 손잡이 (PC + 휴대폰)
 node tests/check84.js        # 3.13: 화살표·돌리기 점·어느 방향으로든 돌리기·3D 돌리기·모양 그리기·꼭짓점 R·곡선 변·모양 21가지 (PC + 휴대폰)
 node tests/check83.js        # 3.12: 하부장·벽난로·세로 조명, 틀 도면, 아치 책장·계단형 책장·A자 선반·ㄱ자 책상 (PC + 휴대폰)

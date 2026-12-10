@@ -101,6 +101,8 @@
   /** 조감도 물건·영역을 지금 구조로: 새로 생긴 값(모양·의자 수·통로 등)에 기본값을 채우고, 없어진 종류는 이어받은 종류로 */
   function migrateItem(e) {
     if (e.type === 'zone' && e.surface == null) e.surface = '';
+    // 3.15: 둥근·휜 모양 판의 둘러싼 네모를 실제 윤곽으로 (예전에는 둥근 꼭짓점의 조절점까지 넣어 크기·치수가 컸음)
+    if (e.type === 'design' && Array.isArray(e.parts) && App.design && App.design.fitParts) e.parts = App.design.fitParts(e.parts);
     // 2.2: 가구의 '의자'는 조감도 '의자'와 이름이 같아 헷갈려서 '식탁 의자'로
     if (e.type === 'item' && e.category === 'furn' && e.kind === '의자') e.kind = '식탁 의자';
     if (e.type !== 'item' || e.category !== 'event') return;
