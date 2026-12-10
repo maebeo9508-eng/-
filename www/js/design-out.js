@@ -40,7 +40,7 @@
     ctx.beginPath(); ctx.rect(area.x, area.y, area.w, area.h); ctx.clip();
     ctx.setTransform(k, 0, 0, k, area.x + (area.w - (E.l + fw * k + E.r)) / 2 + E.l, area.y + (area.h - (E.t + fh * k + E.b)) / 2 + E.t - F.top * k);
     const B = el.kind === 'model' ? null : D().build(el);
-    DD().drawSheet(ctx, el, { px: Z / k, hidden: o.hidden !== false, dims: o.dims !== false, doors: o.doors !== false, frame: !!o.frame, ...(one ? { view: 'front' } : {}) });
+    DD().drawSheet(ctx, el, { px: Z / k, hidden: o.hidden !== false, dims: o.dims !== false, doors: o.doors !== false, frame: !!o.frame, paper: true, ...(one ? { view: 'front' } : {}) }); // paper: 구멍 번호표(H1…)까지
     ctx.restore();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     // 마감사양 (왼쪽 위)
@@ -134,10 +134,17 @@
       heading('판재', '재단 치수 (맞댐 이음 기준)');
       const rows = [];
       b.sheets.forEach((s) => {
-        b.panels.filter((r) => r.g === s.g).forEach((r) => rows.push([`${r.tag} · ${r.nt ? `${r.n} (${r.nt})` : r.cut === 'poly' ? `${r.n} (다각형)` : r.n}`, s.mat, fmt(r.l), fmt(r.w), fmt(r.t), `${r.q}`]));
+        b.panels.filter((r) => r.g === s.g).forEach((r) => rows.push([`${r.tag} · ${r.nt ? `${r.n} (${r.nt})` : r.cut === 'poly' ? `${r.n} (다각형)` : r.n}${r.hn ? ` · 구멍 ${r.hn}개${r.q > 1 ? '씩' : ''}` : ''}`, s.mat, fmt(r.l), fmt(r.w), fmt(r.t), `${r.q}`]));
         rows.push({ total: true, cells: [`${s.mat} 원장`, `${s.sh} × ${s.sw}`, '', '', '', `${s.count}장`] });
       });
       table([{ w: 0.26, head: '이름' }, { w: 0.26, head: '자재' }, { w: 0.13, head: '길이', align: 'right' }, { w: 0.12, head: '폭', align: 'right' }, { w: 0.11, head: '두께', align: 'right' }, { w: 0.12, head: '수량', align: 'right' }], rows);
+    }
+    const HL = D().holeList(B); // 구멍 자리 (3.17): 도면의 H 번호와 같은 차례
+    if (HL.length) {
+      heading('구멍 자리', '판의 두 끝에서 구멍 가운데까지 (mm) · 번호는 도면의 H 번호');
+      const VK = { front: '정면도', top: '평면도', side: '측면도' };
+      table([{ w: 0.1, head: '번호' }, { w: 0.3, head: '부재' }, { w: 0.24, head: '크기' }, { w: 0.36, head: '자리' }],
+        HL.map((x) => [`H${x.no}`, `${b.tags[B.parts.indexOf(x.q)] || ''} · ${x.q.n || '판'}`, D().holeLabel(x.h), x.turned ? `판에서 ${fmt(x.u)} · ${fmt(x.v)} (돌린 판)` : `${x.ends[0]} ${fmt(x.u)} · ${x.ends[1]} ${fmt(x.v)} (${VK[x.view]})`]));
     }
     if (b.bars.length) {
       heading('각재·파이프', '자르는 길이');
@@ -344,7 +351,7 @@
     const O = DD().outlines(el, { doors: App.current.designDoors !== false }), V = O.views, s = O.size;
     const LAYER = { front: 'D-FRONT', top: 'D-TOP', side: 'D-SIDE', iso: 'D-ISO' };
     const P = (p) => ({ x: p[0], y: p[1] });
-    O.lines.forEach((l) => w.poly(l.lite ? 'D-LED' : LAYER[l.view], l.pts.map(P), true, l.lite ? { color: 30 } : l.view === 'iso' ? { color: 8 } : null)); // LED 라인은 따로 (주황)
+    O.lines.forEach((l) => w.poly(l.lite ? 'D-LED' : LAYER[l.view], l.pts.map(P), !l.open, l.lite ? { color: 30 } : l.hid ? { color: 8, ltype: 'DASHED' } : l.view === 'iso' ? { color: 8 } : null)); // LED 라인은 따로 (주황), 구멍의 숨은선은 점선
     const G = Math.max(260, Math.round(Math.max(s.w, s.h, s.d) * 0.24)), h = Math.max(18, Math.round(G / 9)), g1 = G * 0.22, g2 = G * 0.44;
     const dimH = (x0, x1, y, from) => {
       if (Math.abs(x1 - x0) < 0.5) return;

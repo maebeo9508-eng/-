@@ -84,7 +84,7 @@
         const fs = D().solidFaces(q);
         let best = null;
         (q.s === 'box' ? [] : fs.slice(0, 2)).forEach((f) => { const nl = Math.hypot(f.n[0], f.n[1], f.n[2]) || 1, dd = (f.n[0] * toward[0] + f.n[1] * toward[1] + f.n[2] * toward[2]) / nl; if (dd > 0.7 && (!best || dd > best.dd)) best = { f, dd }; });
-        return { q, key: near(q, c), poly: best ? best.f.pts.map(P) : hull(fs.flatMap((f) => f.pts).map(P)), ...(q.soft ? { soft: true } : {}), ...(q.wire ? { outline: true } : {}) };
+        return { q, key: near(q, c), poly: best ? best.f.pts.map(P) : hull(fs.flatMap((f) => f.pts).map(P)), ...(best && best.f.holes ? { holes: best.f.holes.map((h) => h.map(P)) } : {}), ...(q.soft ? { soft: true } : {}), ...(q.wire ? { outline: true } : {}) };
       }
       // 곡선·다각형 부재(아치·니치·아치문, 육각 상판, 사다리꼴 옆판): 윤곽이 놓인 면을 마주 보는 그림에서는 윤곽 그대로, 다른 그림은 둘러싼 네모
       const pax = q.s === 'poly' || q.s === 'arc' ? (q.ax === 'x' || q.ax === 'z' ? q.ax : 'y') : null;
@@ -93,10 +93,39 @@
       const round = q.s === 'rnd' && RND_VIEW[q.ax] === view;
       // 기울인 판·비스듬한 막대: 구석들을 둘러싼 볼록 윤곽
       // soft: 테두리 없이 색만 (아트월의 칠한 벽면 — 여러 조각이어도 한 면으로 보이게) · wire: 테두리만 (벽 윤곽)
-      return { q, key: near(q, c), poly: curved ? D().outline2(q).map(([u, v]) => P(D().planePt(pax, u, v, 0))) : round ? D().rndOutline(q).map(([u, v]) => P(D().rndPoint(q, u, v, 0))) : q.s === 'bar' || D().tilted(q) ? hull(c.map(P)) : rectOf(c.map(P)), ...(q.soft ? { soft: true } : {}), ...(q.wire ? { outline: true } : {}) };
+      // 구멍 (3.17): 윤곽을 마주 보는 그림은 구멍 고리(속이 비어 뒤가 보임), 다른 그림은 두께를 가로지르는 숨은선
+      const HL = q.s === 'poly' ? D().holes2(q) : [], hx = !HL.length ? {} : curved ? { holes: HL.map((R) => R.map(([u, v]) => P(D().planePt(pax, u, v, 0)))) } : { hid: holeHidden(q, HL, P) };
+      return { q, key: near(q, c), poly: curved ? D().outline2(q).map(([u, v]) => P(D().planePt(pax, u, v, 0))) : round ? D().rndOutline(q).map(([u, v]) => P(D().rndPoint(q, u, v, 0))) : q.s === 'bar' || D().tilted(q) ? hull(c.map(P)) : rectOf(c.map(P)), ...hx, ...(q.soft ? { soft: true } : {}), ...(q.wire ? { outline: true } : {}) };
     }).sort((a, b) => (a.q.role === 'lite') - (b.q.role === 'lite') || a.key - b.key); // LED 라인은 맨 위에
   }
   const RND_VIEW = { y: 'front', z: 'top', x: 'side' }; // 둥근 면을 마주 보는 그림
+  /** 윤곽을 마주 보지 않는 그림에서 구멍의 숨은선: 구멍 양 끝 자리에서 두께를 가로지르는 선 [[a, b]…] (그림 좌표) */
+  function holeHidden(q, HL, P) {
+    const ax = q.ax === 'x' || q.ax === 'z' ? q.ax : 'y', [a0, a1] = D().spanOf(q), at = (u, v, a) => P(D().planePt(ax, u, v, a));
+    const o = at(0, 0, 0), pu = at(1, 0, 0), uVis = Math.hypot(pu[0] - o[0], pu[1] - o[1]) > 1e-9, out = [];
+    HL.forEach((R) => {
+      let lo = Infinity, hi = -Infinity;
+      R.forEach(([u, v]) => { const t = uVis ? u : v; if (t < lo) lo = t; if (t > hi) hi = t; });
+      [lo, hi].forEach((t) => out.push(uVis ? [at(t, 0, a0), at(t, 0, a1)] : [at(0, t, a0), at(0, t, a1)]));
+    });
+    return out;
+  }
+  /** 구멍 고리의 안쪽 벽 중 보는 쪽을 향한 것: [{ pts(3D 넷), n }] — 판 면보다 먼저 그려서 구멍 너머로만 보이게 */
+  function holeWalls(q, HL, a0, a1, view) {
+    const ax = q.ax === 'x' || q.ax === 'z' ? q.ax : 'y', [ku, kv] = D().planeOf(q), P3 = (p, a) => D().planePt(ax, p[0], p[1], a), out = [];
+    HL.forEach((R) => {
+      let A = 0;
+      R.forEach((p, i) => { const r = R[(i + 1) % R.length]; A += p[0] * r[1] - r[0] * p[1]; });
+      R.forEach((p, i) => {
+        const r = R[(i + 1) % R.length], du = r[0] - p[0], dv = r[1] - p[1], l = Math.hypot(du, dv);
+        if (l < 1e-6) return;
+        const n = [0, 0, 0]; n[ku] = (A > 0 ? -dv : dv) / l; n[kv] = (A > 0 ? du : -du) / l; // 판 겉면에서 구멍 속으로
+        if (n[0] * view[0] + n[1] * view[1] + n[2] * view[2] <= 1e-6) return;
+        out.push({ pts: [P3(p, a0), P3(r, a0), P3(r, a1), P3(p, a1)], n, soft: R.length > 8 });
+      });
+    });
+    return out;
+  }
   function rectOf(pts) {
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     pts.forEach((p) => { if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0]; if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1]; });
@@ -116,7 +145,7 @@
           if ((n[0] * view[0] + n[1] * view[1] + n[2] * view[2]) / nl <= 1e-6) return;
           const fc = [0, 1, 2].map((k) => f.pts.reduce((t, p) => t + p[k], 0) / f.pts.length), key = fc[0] - fc[1] + fc[2];
           top = Math.max(top, key);
-          out.push({ q, key, poly: f.pts.map(P), shade: n[2] / nl > 0.6 ? 0.28 : n[0] / nl > 0.5 ? -0.16 : 0, ...(f.soft ? { soft: true } : {}) });
+          out.push({ q, key, poly: f.pts.map(P), shade: n[2] / nl > 0.6 ? 0.28 : n[0] / nl > 0.5 ? -0.16 : 0, ...(f.soft ? { soft: true } : {}), ...(f.holes ? { holes: f.holes.map((h) => h.map(P)) } : {}) });
         });
         if (fs.some((f) => f.soft)) out.push({ q, key: top + 1e-3, poly: hull(fs.flatMap((f) => f.pts).map(P)), outline: true });
         return;
@@ -148,7 +177,9 @@
         O.forEach((p, i) => { const r = O[(i + 1) % O.length]; A += p[0] * r[1] - r[0] * p[1]; });
         const cu = O.reduce((t, p) => t + p[0], 0) / O.length, cv = O.reduce((t, p) => t + p[1], 0) / O.length;
         const cc = P3([cu, cv], a1); // 보이는 마구리의 가운데 (위에서 본 윤곽은 윗면, 옆에서 본 윤곽은 오른쪽 면)
-        out.push({ q, key: cc[0] - cc[1] + cc[2], poly: O.map((p) => P(P3(p, a1))), shade: q.ax === 'z' ? 0.28 : -0.16 });
+        const HL = q.s === 'poly' ? D().holes2(q) : [], kc = cc[0] - cc[1] + cc[2];
+        holeWalls(q, HL, a0, a1, view).forEach((f) => out.push({ q, key: kc - 1e-3, poly: f.pts.map(P), shade: f.n[2] > 0.6 ? 0.28 : f.n[0] > 0.5 ? -0.16 : 0, ...(f.soft ? { soft: true } : {}) }));
+        out.push({ q, key: kc, poly: O.map((p) => P(P3(p, a1))), shade: q.ax === 'z' ? 0.28 : -0.16, ...(HL.length ? { holes: HL.map((R) => R.map((p) => P(P3(p, a1)))) } : {}) });
         O.forEach((p, i) => {
           const r = O[(i + 1) % O.length], du = r[0] - p[0], dv = r[1] - p[1], l = Math.hypot(du, dv);
           if (l < 1e-6) return;
@@ -164,7 +195,9 @@
         let A = 0;
         O.forEach((p, i) => { const r = O[(i + 1) % O.length]; A += p[0] * r[1] - r[0] * p[1]; });
         const cx = O.reduce((t, p) => t + p[0], 0) / O.length, cz = O.reduce((t, p) => t + p[1], 0) / O.length;
-        out.push({ q, key: cx - y0 + cz, poly: O.map(([x, z]) => P([x, y0, z])), shade: 0 });
+        const HL = q.s === 'poly' ? D().holes2(q) : [], kf = cx - y0 + cz;
+        holeWalls(q, HL, y0, y1, view).forEach((f) => out.push({ q, key: kf - 1e-3, poly: f.pts.map(P), shade: f.n[2] > 0.6 ? 0.28 : f.n[0] > 0.5 ? -0.16 : 0, ...(f.soft ? { soft: true } : {}) }));
+        out.push({ q, key: kf, poly: O.map(([x, z]) => P([x, y0, z])), shade: 0, ...(HL.length ? { holes: HL.map((R) => R.map(([x, z]) => P([x, y0, z]))) } : {}) });
         O.forEach((p, i) => {
           const r = O[(i + 1) % O.length], dx = r[0] - p[0], dz = r[1] - p[1], l = Math.hypot(dx, dz);
           if (l < 1e-6) return;
@@ -416,6 +449,52 @@
     return L;
   }
 
+  /** 고리들을 지금 그리는 길에 덧붙임 (구멍) */
+  /** 종이(PDF·그림 저장)의 구멍 번호표 (3.17): 구멍마다 ‘H1’ — 부재표의 ‘구멍 자리’ 표(크기·판 끝에서 가운데까지)와 같은 번호.
+      구멍 오른쪽 위부터 비는 자리에 (다른 번호표와 겹치지 않게) */
+  function drawHoleTags(ctx, L, px, list) {
+    const nums = new Map();
+    D().holeList(L.B).forEach((x) => { if (!nums.has(x.q)) nums.set(x.q, new Map()); nums.get(x.q).set(x.i, x.no); });
+    const placed = [];
+    ctx.save();
+    ctx.setLineDash([]); ctx.font = `700 ${10 * px}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    list.forEach(({ k, q }) => {
+      const m = nums.get(q);
+      if (!m) return;
+      D().holeRings(q).forEach((r, i) => {
+        const no = m.get(i);
+        if (!no) return;
+        const pts = r.ring.map(([a, b]) => paperOf(L, k, a, b)), xs = pts.map((p) => p.x), ys = pts.map((p) => p.y);
+        const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+        const t = `H${no}`, w = ctx.measureText(t).width + 7 * px, h = 12.5 * px, g = 1.5 * px;
+        const cand = [[x1 + g + w / 2, y0 - g - h / 2], [x0 - g - w / 2, y0 - g - h / 2], [x1 + g + w / 2, y1 + g + h / 2], [x0 - g - w / 2, y1 + g + h / 2], [cx, y0 - g - h / 2], [cx, y1 + g + h / 2], [x1 + g + w / 2, cy], [x0 - g - w / 2, cy]];
+        const free = (c) => !placed.some((b) => Math.abs(b[0] - c[0]) < (b[2] + w) / 2 + px && Math.abs(b[1] - c[1]) < (b[3] + h) / 2 + px);
+        const [X, Y] = cand.find(free) || cand[0];
+        placed.push([X, Y, w, h]);
+        ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(X - w / 2, Y - h / 2, w, h, h / 2); else ctx.rect(X - w / 2, Y - h / 2, w, h);
+        ctx.fillStyle = '#fff'; ctx.fill();
+        ctx.lineWidth = 0.9 * px; ctx.strokeStyle = DIM; ctx.stroke();
+        ctx.fillStyle = DIM; ctx.fillText(t, X, Y + 0.4 * px);
+      });
+    });
+    ctx.restore();
+  }
+  function ringPath(ctx, rings) { rings.forEach((R) => { R.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); ctx.closePath(); }); }
+  /** 구멍 가운데 표시: 가는 일점쇄선 십자 (구멍보다 조금 길게) */
+  function holeMarks(ctx, rings, px, color) {
+    ctx.save();
+    ctx.globalAlpha = 0.6; ctx.lineWidth = 0.7 * px; ctx.strokeStyle = color; ctx.setLineDash([7 * px, 2 * px, 1.5 * px, 2 * px]);
+    ctx.beginPath();
+    rings.forEach((R) => {
+      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+      R.forEach(([x, y]) => { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; });
+      const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, e = Math.min(6 * px, Math.max(x1 - x0, y1 - y0) * 0.25);
+      ctx.moveTo(x0 - e, cy); ctx.lineTo(x1 + e, cy); ctx.moveTo(cx, y0 - e); ctx.lineTo(cx, y1 + e);
+    });
+    ctx.stroke();
+    ctx.restore();
+  }
   /** 종이 한 장을 그림. ctx에는 종이 좌표(mm) 변환이 걸려 있어야 함.
       o: { px(1화면픽셀 = 몇 mm), sel(고른 부재 id), hidden(가려진 선), dims(치수), paper(종이용: 글자를 진하게), view('all' 네 그림 | 'front'·'top'·'side'·'iso' 그 그림만) } */
   function drawSheet(ctx, el, o = {}) {
@@ -451,36 +530,47 @@
       return L;
     } else {
       const paint = (shapes, iso) => {
-        shapes.forEach(({ q, poly, shade, soft, outline }) => {
+        shapes.forEach(({ q, poly, shade, soft, outline, holes }) => {
           const sel = o.sel && o.sel === q.id;
           const base = colorOf(q), led = q.role === 'led', lite = q.role === 'lite';
           ctx.beginPath();
           poly.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
           ctx.closePath();
+          if (holes) ringPath(ctx, holes); // 구멍: 속을 비워 뒤가 보이게 (짝홀 채우기)
           const line = sel ? '#e8590c' : lite ? '#e67700' : led ? '#7d8894' : INK;
           if (outline) { ctx.lineWidth = (sel ? 2.2 : 1.1) * px; ctx.strokeStyle = line; ctx.stroke(); return; } // 둥근 부재의 바깥 윤곽만
           ctx.fillStyle = sel ? '#ffd8a8' : lite ? '#fab005' : led ? mix('#27313d', iso ? shade * 0.5 : 0) : mix(base, iso ? 0.35 + shade : 0.55);
-          ctx.fill();
+          if (holes) ctx.fill('evenodd'); else ctx.fill();
           ctx.lineWidth = (soft ? 0.7 : sel ? 2.2 : 1.1) * px;
           ctx.strokeStyle = soft ? ctx.fillStyle : line;
           ctx.stroke();
+          if (holes && !iso) holeMarks(ctx, holes, px, line);
         });
       };
       const fr = L.frameMode; // 틀만 보기: 마감·바탕판을 빼고 틀(fr)과 벽 윤곽만
       const vis = o.doors === false || fr ? (q) => (o.doors !== false || !q.door) && (!fr || q.fr || q.wire) : null; // 문짝을 떼고 속을 봄
+      const holed = []; // 종이에 구멍 번호표를 붙일 판 (3.17): 윤곽이 그 그림을 마주 보는 곧은 판
       ORTHO.filter(on).forEach((k) => {
         const shapes = orthoShapes(L, k, vis);
+        if (o.paper && o.dims !== false) shapes.forEach(({ q, holes }) => { if (holes && holes.length && q.s === 'poly' && !D().turned(q) && D().HOLE_VIEW[q.ax || 'y'] === k) holed.push({ k, q }); });
         paint(shapes, false);
         if (o.hidden !== false) {
           ctx.save();
           ctx.globalAlpha = 0.34; ctx.lineWidth = 0.9 * px; ctx.strokeStyle = INK; ctx.setLineDash([5 * px, 4 * px]);
-          shapes.forEach(({ poly, soft }) => { if (soft) return; ctx.beginPath(); poly.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); ctx.closePath(); ctx.stroke(); });
+          shapes.forEach(({ poly, soft, holes, hid }) => {
+            if (soft) return;
+            ctx.beginPath(); poly.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); ctx.closePath();
+            if (holes) ringPath(ctx, holes);
+            if (hid) hid.forEach(([a, b]) => { ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); }); // 구멍의 숨은선
+            ctx.stroke();
+          });
           ctx.restore();
         }
       });
       if (on('iso')) paint(isoFaces(L, vis), true);
       if (o.dims !== false) drawLabels(ctx, L, px, view);
       if (o.dims !== false) drawMeasures(ctx, el, L, px, on, o.msel);
+      if (holed.length) drawHoleTags(ctx, L, px, holed);
       if (fr && on('front')) drawFrameLabels(ctx, L, px);
     }
     // 바닥선 (정면도·측면도). 떠 있으면 그만큼 아래에 긋고, 아래쪽 치수는 바닥선 밑으로
@@ -891,8 +981,15 @@
   function outlines(el, o = {}) {
     const L = layout(el), out = [], vis = o.doors === false ? (q) => !q.door : null;
     L.frameMode = false; // DXF·시험은 늘 다 보이는 그림 (화면의 틀만 보기와 상관없이)
-    ['front', 'top', 'side'].forEach((view) => orthoShapes(L, view, vis).forEach(({ q, poly }) => out.push({ view, n: q.n, m: q.m, pts: poly, ...(q.role === 'lite' ? { lite: true } : {}) })));
-    isoFaces(L, vis).forEach(({ q, poly }) => out.push({ view: 'iso', n: q.n, m: q.m, pts: poly, ...(q.role === 'lite' ? { lite: true } : {}) }));
+    ['front', 'top', 'side'].forEach((view) => orthoShapes(L, view, vis).forEach(({ q, poly, holes, hid }) => {
+      out.push({ view, n: q.n, m: q.m, pts: poly, ...(q.role === 'lite' ? { lite: true } : {}) });
+      (holes || []).forEach((R) => out.push({ view, n: q.n, m: q.m, pts: R, hole: true })); // 구멍 고리
+      (hid || []).forEach((ab) => out.push({ view, n: q.n, m: q.m, pts: ab, open: true, hid: true })); // 구멍의 숨은선 (점선)
+    }));
+    isoFaces(L, vis).forEach(({ q, poly, holes }) => {
+      out.push({ view: 'iso', n: q.n, m: q.m, pts: poly, ...(q.role === 'lite' ? { lite: true } : {}) });
+      (holes || []).forEach((R) => out.push({ view: 'iso', n: q.n, m: q.m, pts: R, hole: true }));
+    });
     // 모듈 이름표: 종이 좌표의 가운데 자리
     const labels = (L.B.labels || []).map((lb) => { const off = lb.view === 'side' ? L.s.w + L.G - L.min[1] : -L.min[0]; return { text: lb.text, x: (lb.a0 + lb.a1) / 2 + off, y: -((lb.z0 + lb.z1) / 2 - L.min[2]), w: lb.a1 - lb.a0 }; });
     return { lines: out, size: L.s, views: L.views, chains: { x: many(chain(L, 'x')), y: many(chain(L, 'y')), z: many(chain(L, 'z')) }, sideChain: !!(L.B.chain && L.B.chain.y), lift: L.B.min[2], labels, spec: L.B.spec || [] };

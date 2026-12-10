@@ -153,10 +153,110 @@
     mx = r1(mx); mz = r1(mz); // 0.1mm로 맞춘 기준: 고칠 때마다 조절점이 조금씩 밀리지 않게
     return { pts: P.map(([u, v]) => [r1(u - mx), r1(v - mz)]), ox: mx, oz: mz, w: r1(Mx - mx), h: r1(Mz - mz) };
   }
-  /** 윤곽 다각형(절대 [x, z])으로 판 하나: Y로 y부터 두께 d */
+  /* ── 구멍 (3.17): 판을 뚫는 원·네모 hl: [{ k: 'c'(원, 지름 w) | 'r'(네모 w×h, 모서리 반지름 r, 돌린 각 a°), u, v }]
+     u·v는 구멍 가운데 — pts처럼 둘러싼 네모의 왼쪽 아래에서 잰 값. 3D는 윤곽 띠에서 구멍 자리를 비우고(polyStrips),
+     그림은 윤곽을 마주 보는 그림에 구멍 고리, 다른 그림에는 숨은선. 윤곽 밖으로 나가거나 다른 구멍과 겹친 구멍은 빼고 만듦 ── */
+  const HOLE_N = 40; // 원 구멍의 토막 수
+  /** 구멍 하나의 고리 (절대 좌표, 반시계): 가운데 (cu, cv) */
+  function holeRing(h, cu, cv) {
+    if (h.k !== 'r') { const r = Math.max(0.5, (+h.w || 0) / 2); return Array.from({ length: HOLE_N }, (_, i) => { const t = (i / HOLE_N) * Math.PI * 2; return [cu + r * Math.cos(t), cv + r * Math.sin(t)]; }); }
+    const w = Math.max(1, +h.w || 0), hh = Math.max(1, +h.h || 0), rr = Math.max(0, Math.min(+h.r || 0, w / 2, hh / 2)), a = ((+h.a || 0) * Math.PI) / 180, ca = Math.cos(a), sa = Math.sin(a), loc = [];
+    if (rr < 0.05) loc.push([-w / 2, -hh / 2], [w / 2, -hh / 2], [w / 2, hh / 2], [-w / 2, hh / 2]);
+    else [[w / 2 - rr, -hh / 2 + rr, -Math.PI / 2], [w / 2 - rr, hh / 2 - rr, 0], [-w / 2 + rr, hh / 2 - rr, Math.PI / 2], [-w / 2 + rr, -hh / 2 + rr, Math.PI]].forEach(([x, y, s]) => {
+      for (let i = 0; i <= 8; i++) { const t = s + (i / 8) * (Math.PI / 2), p = [x + rr * Math.cos(t), y + rr * Math.sin(t)], l = loc[loc.length - 1]; if (!l || Math.hypot(p[0] - l[0], p[1] - l[1]) > 0.01) loc.push(p); }
+    });
+    if (loc.length > 3 && Math.hypot(loc[0][0] - loc[loc.length - 1][0], loc[0][1] - loc[loc.length - 1][1]) < 0.01) loc.pop();
+    return loc.map(([x, y]) => [cu + x * ca - y * sa, cv + x * sa + y * ca]);
+  }
+  const inPoly = (P, x, y) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > y) !== (b[1] > y) && x < ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
+  const segCross = (a, b, c, d) => { const o = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]), d1 = o(a, b, c), d2 = o(a, b, d), d3 = o(c, d, a), d4 = o(c, d, b); return d1 * d2 < 0 && d3 * d4 < 0; };
+  const ringsCross = (A, B) => A.some((a, i) => { const a2 = A[(i + 1) % A.length]; return B.some((b, j) => segCross(a, a2, b, B[(j + 1) % B.length])); });
+  /** 구멍들: [{ h(저장된 값), ring(절대 고리), ok(윤곽 안에 들고 앞 구멍과 안 겹침) }] */
+  function holeRings(q) {
+    if (!q || q.s !== 'poly' || !Array.isArray(q.hl) || !q.hl.length) return [];
+    const [ku, kv] = planeOf(q), lo = [q.x, q.y, q.z], O = outline2(q), good = [];
+    return q.hl.map((h) => {
+      const ring = holeRing(h, lo[ku] + (+h.u || 0), lo[kv] + (+h.v || 0));
+      const ok = ring.every(([x, y]) => inPoly(O, x, y)) && !ringsCross(O, ring) && good.every((G) => !ringsCross(G, ring) && !inPoly(G, ring[0][0], ring[0][1]) && !inPoly(ring, G[0][0], G[0][1]));
+      if (ok) good.push(ring);
+      return { h, ring, ok };
+    });
+  }
+  /** 실제로 뚫리는 구멍 고리들 (절대 좌표, 그 면 두 축) */
+  const holes2 = (q) => holeRings(q).filter((r) => r.ok).map((r) => r.ring);
+  /** 구멍의 가운데를 절대 자리로 (옮기기·돌리기·뒤집기에서 조절점과 같이 바꾼 뒤 polyOn의 o.hla로 넘김). 없으면 null */
+  const holesAbs = (q) => { if (!q || !Array.isArray(q.hl) || !q.hl.length) return null; const [ku, kv] = planeOf(q), lo = [q.x, q.y, q.z]; return q.hl.map((h) => ({ ...h, u: lo[ku] + (+h.u || 0), v: lo[kv] + (+h.v || 0) })); };
+  /** 부재표 덧말의 구멍: 크기별 개수 ('Ø60 ×2, 100×40 R20') — 실제로 뚫리는 것만. 없으면 '' */
+  /** 구멍 하나의 크기 글: 'Ø60', '100×40 R20' */
+  const holeText = (h) => (h.k === 'r' ? `${r1(h.w)}×${r1(h.h)}${h.r > 0 ? ` R${r1(h.r)}` : ''}` : `Ø${r1(h.w)}`);
+  function holeNote(q) {
+    const cnt = new Map();
+    holeRings(q).forEach(({ h, ok }) => { if (!ok) return; const t = holeText(h); cnt.set(t, (cnt.get(t) || 0) + 1); });
+    return [...cnt].map(([t, n]) => (n > 1 ? `${t} ×${n}` : t)).join(', ');
+  }
+  /** 도면·구멍 자리 표의 크기 글: 90° 돌린 네모는 그 그림에 보이는 대로 가로×세로, 다른 각은 ‘· 30°’를 붙임 */
+  const holeLabel = (h) => { const a = +h.a || 0; if (h.k === 'r' && Math.abs(Math.abs(a) - 90) < 0.05) return holeText({ ...h, w: h.h, h: h.w }); return `${holeText(h)}${h.k === 'r' && Math.abs(a) > 0.05 ? ` · ${r1(a)}°` : ''}`; };
+  const HOLE_VIEW = { y: 'front', z: 'top', x: 'side' }; // 윤곽 면 → 구멍을 마주 보는 그림
+  const HOLE_ENDS = { front: ['왼쪽', '아래'], top: ['왼쪽', '앞'], side: ['앞', '아래'] }; // 구멍 자리를 재는 판의 두 끝
+  /** 설계의 구멍 목록 (도면의 H 번호 · 부재표의 ‘구멍 자리’ 표): 실제로 뚫리는 것만, 부재 차례 → 구멍 차례.
+      [{ no, q, i, h, view, ends, u, v, turned }] — u·v는 판(둘러싼 네모)의 ends 두 끝에서 구멍 가운데까지 */
+  function holeList(B) {
+    const out = [];
+    ((B && B.parts) || []).forEach((q) => {
+      if (q.role !== 'panel') return;
+      const view = HOLE_VIEW[q.ax || 'y'] || 'front';
+      holeRings(q).forEach((r, i) => { if (r.ok) out.push({ no: out.length + 1, q, i, h: r.h, view, ends: HOLE_ENDS[view], u: r1(+r.h.u || 0), v: r1(+r.h.v || 0), turned: turned(q) }); });
+    });
+    return out;
+  }
+  /** o.hla(절대 가운데의 구멍)를 새 둘러싼 네모 (ou, ov) 기준의 hl로 */
+  const relHoles = (o, ou, ov) => {
+    if (!o || !('hla' in o)) return o;
+    const { hla, ...rest } = o;
+    return Array.isArray(hla) && hla.length ? { ...rest, hl: hla.map((h) => ({ ...h, u: r1(h.u - ou), v: r1(h.v - ov), ...(h.k === 'r' ? { a: r1(((((+h.a || 0) + 180) % 360) + 360) % 360 - 180) || undefined } : {}) })) } : { ...rest, hl: undefined };
+  };
+  /** 구멍 값 다듬기 (저장된 것): 원(지름)·네모(가로·세로·모서리 반지름·각도), 20개까지. 없으면 null */
+  function cleanHoles(a) {
+    if (!Array.isArray(a)) return null;
+    const f = (v) => (Number.isFinite(+v) ? r1(+v) : null), lim = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+    const out = a.slice(0, 20).map((h) => {
+      if (!h || typeof h !== 'object') return null;
+      const u = f(h.u), v = f(h.v), w = f(h.w);
+      if (u == null || v == null || !(w > 0)) return null;
+      if (h.k !== 'r') return { k: 'c', u, v, w: lim(w, 2, 5000) };
+      const W = lim(w, 2, 5000), H = lim(f(h.h) || W, 2, 5000), r = lim(f(h.r) || 0, 0, Math.min(W, H) / 2), ang = f(h.a) || 0;
+      return { k: 'r', u, v, w: W, h: H, ...(r > 0 ? { r } : {}), ...(Math.abs(ang) > 0.05 ? { a: r1((((ang + 180) % 360) + 360) % 360 - 180) } : {}) };
+    }).filter(Boolean);
+    return out.length ? out : null;
+  }
+  /** 둘러싼 네모 그대로인 그린 다각형 판 (꼭짓점 넷, 곡선 없음) — 부재표에서는 그냥 네모 판 (구멍을 내려고 바꾼 것) */
+  const rectPoly = (q) => {
+    if (!q || q.s !== 'poly' || !q.pg || curvy(q) || !Array.isArray(q.pts) || q.pts.length !== 4) return false;
+    const [ku, kv] = planeOf(q), z = [q.w, q.d, q.h];
+    return Math.abs(polyArea(q.pts) - z[ku] * z[kv]) < Math.max(1, z[ku] * z[kv] * 1e-6);
+  };
+  /** 구멍을 낼 수 있는 판으로 바꾼 값 (3.17): 네모 판 → 가장 얇은 쪽으로 민 네모 다각형, 둥근 모서리 판·원판 → 모서리 R인 네모 다각형.
+      다각형은 {} (그대로). 돌린 것·타원·막대·띠는 null */
+  function holeable(q) {
+    if (!q || rotated(q) || tilted(q)) return null;
+    if (q.s === 'poly') return {};
+    const z = [q.w, q.d, q.h], lo = [q.x, q.y, q.z];
+    let ka, rv = null;
+    if (q.s === 'rnd') {
+      const [ku, kv] = RND_AX[q.ax] || RND_AX.z, a = z[ku] / 2, b = z[kv] / 2;
+      ka = 3 - ku - kv;
+      if (q.full) { if (Math.abs(a - b) > 0.5) return null; rv = [a, a, a, a]; } // 원만 (타원은 못 바꿈)
+      else { const r = Math.max(0, Math.min(+q.r || 0, a, b)); if (r >= 0.5) rv = [r, r, r, r]; }
+    } else if (!q.s || q.s === 'box') ka = z.indexOf(Math.min(...z));
+    else return null;
+    const ax = 'xyz'[ka], [ku, kv] = PLANE[ax], U = z[ku], V = z[kv];
+    const P = polyOn(ax, q.n, q.m, [[lo[ku], lo[kv]], [lo[ku] + U, lo[kv]], [lo[ku] + U, lo[kv] + V], [lo[ku], lo[kv] + V]], lo[ka], z[ka], rv ? { rv } : {});
+    return { s: 'poly', x: P.x, y: P.y, z: P.z, w: P.w, d: P.d, h: P.h, pts: P.pts, ax: ax === 'y' ? undefined : ax, pg: true, rv: rv || undefined, r: undefined, full: undefined };
+  }
+  /** 윤곽 다각형(절대 [x, z])으로 판 하나: Y로 y부터 두께 d. o.hla: 절대 가운데의 구멍 → hl */
   function poly(n, m, P, y, d, o = {}) {
     const N = norm2c(P, o);
-    return { s: 'poly', n, m, role: 'panel', x: r1(N.ox), y: r1(y), z: r1(N.oz), w: Math.max(1, N.w), d: r1(d), h: Math.max(1, N.h), pts: N.pts, ...o };
+    return { s: 'poly', n, m, role: 'panel', x: r1(N.ox), y: r1(y), z: r1(N.oz), w: Math.max(1, N.w), d: r1(d), h: Math.max(1, N.h), pts: N.pts, ...relHoles(o, N.ox, N.oz) };
   }
   /** 다른 면의 다각형 판: ax 면의 윤곽 P(절대 [u, v])를 그 축으로 a0부터 두께 t만큼 밂. ax 'y'는 poly()와 같음 */
   function polyOn(ax, n, m, P, a0, t, o = {}) {
@@ -164,7 +264,7 @@
     const N = norm2c(P, o), [ku, kv] = PLANE[ax], lo = [0, 0, 0], sz = [0, 0, 0];
     lo[ku] = N.ox; lo[kv] = N.oz; lo[3 - ku - kv] = a0;
     sz[ku] = Math.max(1, N.w); sz[kv] = Math.max(1, N.h); sz[3 - ku - kv] = t;
-    return { s: 'poly', n, m, role: 'panel', ax, x: r1(lo[0]), y: r1(lo[1]), z: r1(lo[2]), w: r1(sz[0]), d: r1(sz[1]), h: r1(sz[2]), pts: N.pts, ...o };
+    return { s: 'poly', n, m, role: 'panel', ax, x: r1(lo[0]), y: r1(lo[1]), z: r1(lo[2]), w: r1(sz[0]), d: r1(sz[1]), h: r1(sz[2]), pts: N.pts, ...relHoles(o, N.ox, N.oz) };
   }
   /** 곡선(절대 [x, z])의 띠 다각형: 곡선 + 왼쪽으로 t만큼 띄운 선(거꾸로) */
   function bandOf(C, t) {
@@ -261,8 +361,13 @@
       const det2 = M[nu * 3 + ku] * M[nv * 3 + kv] - M[nu * 3 + kv] * M[nv * 3 + ku], t = sz[ka], a0 = cen[nka] - t / 2;
       if (q.s === 'arc') { if (det2 < 0) abs = abs.reverse(); const A = arcOn(nax, q.n, q.m, abs, a0, t, q.t); return { x: A.x, y: A.y, z: A.z, w: A.w, d: A.d, h: A.h, pts: A.pts, ax: nax === 'y' ? undefined : nax, ...clear }; }
       const bw = Array.isArray(q.bw) && det2 < 0 ? q.bw.map((b) => -b) : q.bw; // 면 안에서 뒤집히면 왼쪽·오른쪽이 바뀜
-      const Q = polyOn(nax, q.n, q.m, abs, a0, t, { rv: q.rv, bw });
-      return { x: Q.x, y: Q.y, z: Q.z, w: Q.w, d: Q.d, h: Q.h, pts: Q.pts, ax: nax === 'y' ? undefined : nax, ...(bw ? { bw } : {}), ...clear };
+      const HA = holesAbs(q), hla = HA && HA.map((h) => { // 구멍도 같이: 가운데를 돌리고, 네모는 방향(각)도
+        const r = rotAbout(M, cen, planePt(q.ax, h.u, h.v, cen[ka])), o = { ...h, u: r[nu], v: r[nv] };
+        if (h.k === 'r') { const a = ((+h.a || 0) * Math.PI) / 180, dv3 = apply3(M, planePt(q.ax, Math.cos(a), Math.sin(a), 0)); o.a = (Math.atan2(dv3[nv], dv3[nu]) * 180) / Math.PI; }
+        return o;
+      });
+      const Q = polyOn(nax, q.n, q.m, abs, a0, t, { rv: q.rv, bw, ...(hla ? { hla } : {}) });
+      return { x: Q.x, y: Q.y, z: Q.z, w: Q.w, d: Q.d, h: Q.h, pts: Q.pts, ax: nax === 'y' ? undefined : nax, ...(bw ? { bw } : {}), ...(hla ? { hl: Q.hl } : {}), ...clear };
     }
     const out = { x: r1(cen[0] - ns[0] / 2), y: r1(cen[1] - ns[1] / 2), z: r1(cen[2] - ns[2] / 2), w: r1(ns[0]), d: r1(ns[1]), h: r1(ns[2]), ...clear };
     if (q.s === 'rnd') out.ax = 'xyz'[P.p['xyz'.indexOf(q.ax || 'z')]];
@@ -281,8 +386,9 @@
     if ((q.s === 'poly' || q.s === 'arc') && !rotated(q) && (q.ax === 'x' || q.ax === 'z' ? q.ax : 'y') === ax) { // 윤곽이 놓인 면에서: 점을 돌림
       const lo = [q.x, q.y, q.z], ka = 3 - ku - kv, c = Math.cos((deg * Math.PI) / 180), s = Math.sin((deg * Math.PI) / 180);
       const abs = q.pts.map(([u, v]) => { const du = lo[ku] + u - cen[ku], dv = lo[kv] + v - cen[kv]; return [cen[ku] + du * c - dv * s, cen[kv] + du * s + dv * c]; });
-      const sz = [q.w, q.d, q.h], P = q.s === 'poly' ? polyOn(q.ax || 'y', q.n, q.m, abs, lo[ka], sz[ka], { rv: q.rv, bw: q.bw }) : arcOn(q.ax || 'y', q.n, q.m, abs, lo[ka], sz[ka], q.t);
-      return { x: P.x, y: P.y, z: P.z, w: P.w, d: P.d, h: P.h, pts: P.pts, ...(q.s === 'poly' ? {} : { t: P.t }) };
+      const HA = q.s === 'poly' ? holesAbs(q) : null, hla = HA && HA.map((h) => { const du = h.u - cen[ku], dv = h.v - cen[kv]; return { ...h, u: cen[ku] + du * c - dv * s, v: cen[kv] + du * s + dv * c, ...(h.k === 'r' ? { a: (+h.a || 0) + deg } : {}) }; }); // 구멍도 같이 돌림
+      const sz = [q.w, q.d, q.h], P = q.s === 'poly' ? polyOn(q.ax || 'y', q.n, q.m, abs, lo[ka], sz[ka], { rv: q.rv, bw: q.bw, ...(hla ? { hla } : {}) }) : arcOn(q.ax || 'y', q.n, q.m, abs, lo[ka], sz[ka], q.t);
+      return { x: P.x, y: P.y, z: P.z, w: P.w, d: P.d, h: P.h, pts: P.pts, ...(q.s === 'poly' ? {} : { t: P.t }), ...(hla ? { hl: P.hl } : {}) };
     }
     const M = mul3(R, rotOf(q) || I3).map((v) => Math.round(v * 1e6) / 1e6), perm = signedPerm(M);
     if (perm) return axisTurn(q, M, perm); // 90°씩: 축만 바꾼 반듯한 부재로 (곧게 돌아온 것 포함)
@@ -301,8 +407,12 @@
       const abs = q.pts.map(([u, v]) => { const p = [0, 0, 0]; p[ku] = lo[ku] + u; p[kv] = lo[kv] + v; p[k] = 2 * c - p[k]; return [p[ku], p[kv]]; });
       if (q.s === 'arc') { const P = arcOn(q.ax || 'y', q.n, q.m, abs.reverse(), lo[ka], sz[ka], q.t); return { x: P.x, y: P.y, z: P.z, w: P.w, d: P.d, h: P.h, pts: P.pts }; }
       const bw = Array.isArray(q.bw) ? q.bw.map((b) => -b) : undefined; // 거울에 비치면 왼쪽·오른쪽이 바뀜
-      const P = polyOn(q.ax || 'y', q.n, q.m, abs, lo[ka], sz[ka], { rv: q.rv, bw });
-      return { x: P.x, y: P.y, z: P.z, w: P.w, d: P.d, h: P.h, pts: P.pts, ...(bw ? { bw } : {}) };
+      const HA = holesAbs(q), hla = HA && HA.map((h) => { // 구멍도 거울에 비친 자리로 (네모는 각도 뒤집기)
+        const p = [0, 0, 0]; p[ku] = h.u; p[kv] = h.v; p[k] = 2 * c - p[k];
+        return { ...h, u: p[ku], v: p[kv], ...(h.k === 'r' ? { a: k === ku ? 180 - (+h.a || 0) : -(+h.a || 0) } : {}) };
+      });
+      const P = polyOn(q.ax || 'y', q.n, q.m, abs, lo[ka], sz[ka], { rv: q.rv, bw, ...(hla ? { hla } : {}) });
+      return { x: P.x, y: P.y, z: P.z, w: P.w, d: P.d, h: P.h, pts: P.pts, ...(bw ? { bw } : {}), ...(hla ? { hl: P.hl } : {}) };
     }
     const R = rotOf(q);
     if (!R) return {}; // 돌지 않은 상자·둥근 판: 뒤집어도 같음
@@ -319,7 +429,7 @@
   /** 부재의 겉면들 (돌린 것은 돌린 자리): [{ pts: [[x, y, z]…], n: 바깥 방향, soft }] — 돌린(rm) 부재를 그릴 때 */
   function solidFaces(q) {
     const R = rotated(q) ? q.rm : null, cen = [q.x + q.w / 2, q.y + q.d / 2, q.z + q.h / 2], out = [];
-    const add = (pts, n, soft) => out.push({ pts: R ? pts.map((p) => rotAbout(R, cen, p)) : pts, n: R ? apply3(R, n) : n, ...(soft ? { soft: true } : {}) });
+    const add = (pts, n, soft, holes) => out.push({ pts: R ? pts.map((p) => rotAbout(R, cen, p)) : pts, n: R ? apply3(R, n) : n, ...(soft ? { soft: true } : {}), ...(holes && holes.length ? { holes: R ? holes.map((h) => h.map((p) => rotAbout(R, cen, p))) : holes } : {}) });
     if (q.s !== 'poly' && q.s !== 'arc' && q.s !== 'rnd') {
       const c = rawCorners(q);
       [[0, 3, 2, 1, [0, 0, -1]], [4, 5, 6, 7, [0, 0, 1]], [0, 1, 5, 4, [0, -1, 0]], [1, 2, 6, 5, [1, 0, 0]], [2, 3, 7, 6, [0, 1, 0]], [3, 0, 4, 7, [-1, 0, 0]]].forEach(([a, b, e, f, n]) => add([c[a], c[b], c[e], c[f]], n));
@@ -331,7 +441,8 @@
     let A = 0;
     O.forEach((p, i) => { const r = O[(i + 1) % O.length]; A += p[0] * r[1] - r[0] * p[1]; });
     const nA = [0, 0, 0], nB = [0, 0, 0]; nA[ka] = -1; nB[ka] = 1;
-    add(O.map((p) => P3(p, a0)), nA); add(O.map((p) => P3(p, a1)), nB);
+    const HL = q.s === 'poly' ? holes2(q) : []; // 구멍 (3.17): 윤곽 두 면에 고리로
+    add(O.map((p) => P3(p, a0)), nA, false, HL.map((h) => h.map((p) => P3(p, a0)))); add(O.map((p) => P3(p, a1)), nB, false, HL.map((h) => h.map((p) => P3(p, a1))));
     const soft = O.length > 8;
     O.forEach((p, i) => {
       const r = O[(i + 1) % O.length], du = r[0] - p[0], dv = r[1] - p[1], l = Math.hypot(du, dv);
@@ -341,15 +452,17 @@
     });
     return out;
   }
-  /** 다각형을 세로 띠로 나눔: [[xa, xb, 아래a, 아래b, 위a, 위b]…] — 띠 안에는 꼭짓점이 없어서 위·아래 선이 곧음 (3D 모형용) */
-  function polyStrips(P) {
-    const xs = [...new Set(P.map((p) => Math.round(p[0] * 100) / 100))].sort((a, b) => a - b), out = [];
+  /** 다각형을 세로 띠로 나눔: [[xa, xb, 아래a, 아래b, 위a, 위b]…] — 띠 안에는 꼭짓점이 없어서 위·아래 선이 곧음 (3D 모형용).
+      H: 구멍 고리들 (3.17) — 구멍 자리는 띠가 끊김 (안팎을 번갈아 세는 규칙) */
+  function polyStrips(P, H = []) {
+    const R = [P, ...H.filter((h) => Array.isArray(h) && h.length >= 3)];
+    const xs = [...new Set(R.flat().map((p) => Math.round(p[0] * 100) / 100))].sort((a, b) => a - b), out = [];
     for (let i = 0; i + 1 < xs.length; i++) {
       const xa = xs[i], xb = xs[i + 1];
       if (xb - xa < 0.01) continue;
       const xm = (xa + xb) / 2, hits = [];
-      for (let j = 0; j < P.length; j++) {
-        const p = P[j], q = P[(j + 1) % P.length];
+      for (const Rg of R) for (let j = 0; j < Rg.length; j++) {
+        const p = Rg[j], q = Rg[(j + 1) % Rg.length];
         if ((p[0] <= xm) === (q[0] <= xm)) continue;
         const k = (q[1] - p[1]) / (q[0] - p[0]), at = (x) => p[1] + k * (x - p[0]);
         hits.push({ m: at(xm), a: at(xa), b: at(xb) });
@@ -397,8 +510,9 @@
     }
     const side = (q.s === 'poly' || q.s === 'arc') && (q.ax === 'x' || q.ax === 'z'); // 앞이 아닌 면(위·옆)에 놓인 윤곽
     if (q.s === 'poly') {
-      if (side) { const [a0, a1] = spanOf(q); return polyStrips(outline2(q)).filter((s) => s[4] - s[2] > 0.2 || s[5] - s[3] > 0.2).map((st) => stripHex(q.ax, st, a0, a1)); }
-      return polyStrips(outline2(q)).filter((s) => s[4] - s[2] > 0.2 || s[5] - s[3] > 0.2)
+      const HL = holes2(q); // 구멍 (3.17): 띠가 구멍 자리에서 끊김
+      if (side) { const [a0, a1] = spanOf(q); return polyStrips(outline2(q), HL).filter((s) => s[4] - s[2] > 0.2 || s[5] - s[3] > 0.2).map((st) => stripHex(q.ax, st, a0, a1)); }
+      return polyStrips(outline2(q), HL).filter((s) => s[4] - s[2] > 0.2 || s[5] - s[3] > 0.2)
         .map(([xa, xb, ba, bb, ta, tb]) => [[xa, y0, ba], [xb, y0, bb], [xb, y1, bb], [xa, y1, ba], [xa, y0, ta], [xb, y0, tb], [xb, y1, tb], [xa, y1, ta]]);
     }
     if (q.s === 'arc') {
@@ -1105,7 +1219,8 @@
       // 둥근 모서리(rv)·휜 변(bw): 점 수와 같은 길이일 때만
       const arr = (a, lo2, hi2) => (Array.isArray(a) && a.length === pts.length ? a.map((v) => Math.max(lo2, Math.min(hi2, Number.isFinite(+v) ? r1(+v) : 0))) : null);
       const rv = q.s === 'poly' ? arr(q.rv, 0, 5000) : null, bw = q.s === 'poly' ? arr(q.bw, -5000, 5000) : null;
-      const cv = { ...(rv && rv.some((r) => r > 0) ? { rv } : {}), ...(bw && bw.some((b) => Math.abs(b) > 0.05) ? { bw } : {}) };
+      const hl = q.s === 'poly' ? cleanHoles(q.hl) : null; // 구멍 (3.17)
+      const cv = { ...(rv && rv.some((r) => r > 0) ? { rv } : {}), ...(bw && bw.some((b) => Math.abs(b) > 0.05) ? { bw } : {}), ...(hl ? { hla: hl.map((h) => ({ ...h, u: lo[ku] + h.u, v: lo[kv] + h.v })) } : {}) };
       const P = q.s === 'poly' ? polyOn(ax, n, S, abs, lo[ka], th, cv) : arcOn(ax, n, S, abs, lo[ka], th, Math.max(1, Math.min(100, f(q.t) || 5)));
       return { ...P, id, ...(keep === 'fix' ? { role: 'fix', m: 'fix' } : {}), ...col, ...(ax === 'y' && !keep && !rmx.rm ? mv : {}), ...(q.pg ? { pg: true } : {}), ...nt, ...eb, ...rmx, user: true };
     }
@@ -1247,11 +1362,12 @@
       if (q.eb > 0) edge += q.eb;
       if (q.role === 'panel') {
         // 곡선 판은 둘러싼 네모(윤곽을 따라 자름), 휨합판 띠는 곡선 길이 × 깊이
-        const cut = q.s === 'poly' ? (q.pg && !curvy(q) ? 'poly' : 'curve') : q.s === 'arc' ? 'bend' : q.s === 'rnd' ? (q.full ? 'round' : q.r >= 0.5 ? `r${q.r}` : '') : '';
+        const cut = q.s === 'poly' ? (rectPoly(q) ? '' : q.pg && !curvy(q) ? 'poly' : 'curve') : q.s === 'arc' ? 'bend' : q.s === 'rnd' ? (q.full ? 'round' : q.r >= 0.5 ? `r${q.r}` : '') : '';
         const [ku, kv, ka] = planeOf(q), z3 = [q.w, q.d, q.h]; // 다각형·띠: 윤곽이 놓인 면의 두 치수와 미는 치수
         const S = sheet(q.m), dims = cut === 'curve' || cut === 'poly' ? [Math.max(z3[ku], z3[kv]), Math.min(z3[ku], z3[kv]), z3[ka]] : cut === 'bend' ? [r1(arcLen(q)), z3[ka], q.t] : [q.w, q.d, q.h].sort((a, b) => b - a);
-        const fin = q.fin || '', nt = noteOf(q), key = `${S.id}|${fin}|${dims[0]}|${dims[1]}|${q.n}|${cut}|${nt}`;
-        const cur = panels.get(key) || { m: S.id, g: `${S.id}|${fin}`, mat: fin ? `${S.name} · ${fin}` : S.name, fin, n: q.n, l: dims[0], w: dims[1], t: dims[2], q: 0, eb: 0, cut, ...(nt ? { nt } : {}) };
+        const hd = holeNote(q), hn = hd ? holeRings(q).filter((r) => r.ok).length : 0; // 구멍 (3.17): 크기별 개수 — 구멍이 다르면 다른 줄. hn: 한 장의 구멍 수
+        const fin = q.fin || '', nt = noteOf(q), key = `${S.id}|${fin}|${dims[0]}|${dims[1]}|${q.n}|${cut}|${nt}|${hd}`;
+        const cur = panels.get(key) || { m: S.id, g: `${S.id}|${fin}`, mat: fin ? `${S.name} · ${fin}` : S.name, fin, n: q.n, l: dims[0], w: dims[1], t: dims[2], q: 0, eb: 0, cut, ...(nt ? { nt } : {}), ...(hd ? { hd, hn } : {}) };
         cur.q++;
         cur.eb += q.eb || 0;
         panels.set(key, cur); rowOf.set(q, cur);
@@ -1333,7 +1449,8 @@
   /** 둥근 판의 가공 글: 'round' 원·타원, 'r50' 모서리 R50 */
   const cutNote = (cut) => (cut === 'round' ? '원·타원 — 둘러싼 네모 크기, 윤곽대로 둥글게 자름' : /^r\d/.test(cut || '') ? `모서리 R${cut.slice(1)} 둥글게` : '');
   /** 판재 한 줄의 가공 글 (곡선·다각형·휘어 붙임·둥글게) */
-  const panelNote = (r) => (r.cut === 'curve' ? '곡선 — 둘러싼 네모 크기, 윤곽을 따라 자름' : r.cut === 'poly' ? '다각형 — 둘러싼 네모 크기, 윤곽대로 자름' : r.cut === 'bend' ? '곡선을 따라 휘어 붙임 (길이는 곡선 길이)' : cutNote(r.cut));
+  const panelNote0 = (r) => (r.cut === 'curve' ? '곡선 — 둘러싼 네모 크기, 윤곽을 따라 자름' : r.cut === 'poly' ? '다각형 — 둘러싼 네모 크기, 윤곽대로 자름' : r.cut === 'bend' ? '곡선을 따라 휘어 붙임 (길이는 곡선 길이)' : cutNote(r.cut));
+  const panelNote = (r) => { const a = panelNote0(r); return r.hd ? (a ? `${a} · 구멍 ${r.hd}` : `구멍 ${r.hd}`) : a; };
   /** 각재·파이프 한 줄의 가공 글 (비스듬히·테이퍼·적어 둔 글) */
   const barNote = (r) => [r.slant ? '비스듬히 (끝을 각도에 맞춰 자름)' : '', r.taper ? `끝을 가늘게 (테이퍼 ${Math.round(r.taper * 100)}%)` : '', r.nt || ''].filter(Boolean).join(' · ');
   /** 재단표를 표(CSV·PDF용 줄)로 */
@@ -1468,6 +1585,7 @@
     RND_AX, rndOutline, rndPoint, cutNote, sceneMap, fitParts,
     PLANE, planeOf, planePt, polyOn, arcOn, spanOf, polyArea, tilted, taperOf, noteOf, panelNote, barNote, norm2, fitBar, legBar, TABLE_TOPS, TABLE_LEGS, tagName,
     curvy, bulgePts, filletPts, expandOutline, VIEW_AX, planeRot, mul3, apply3, rotAbout, isRot, asSingle, rotated, turned, rotOf, rotateBy, flipBy, solidFaces, rawCorners, signedPerm, axisTurn,
+    HOLE_N, holeRing, holeRings, holes2, holesAbs, holeNote, holeText, holeLabel, holeList, HOLE_VIEW, cleanHoles, holeable, rectPoly, inPoly,
     /** 도면의 설계물들 (만든 차례) */
     all: () => (App.doc ? [...App.doc.all()].filter((e) => e.type === 'design') : []),
     /** 지금 보고 있는 설계물 */

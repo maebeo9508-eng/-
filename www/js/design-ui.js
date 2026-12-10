@@ -146,7 +146,7 @@
       if (q.s === 'rnd') Object.assign(c, { ax: q.ax, r: q.r, ...(q.full ? { full: true } : {}) });                 // 둥근 부재
       if (D().tilted(q)) Object.assign(c, { ra: q.ra, rd: q.rd });                                                   // 기울인 판
       if (D().rotated(q)) c.rm = q.rm.slice();                                                                       // 두 방향으로 돌린 것
-      if (q.s === 'poly') { if (Array.isArray(q.rv)) c.rv = q.rv.slice(); if (Array.isArray(q.bw)) c.bw = q.bw.slice(); } // 둥근 모서리·휜 변
+      if (q.s === 'poly') { if (Array.isArray(q.rv)) c.rv = q.rv.slice(); if (Array.isArray(q.bw)) c.bw = q.bw.slice(); if (Array.isArray(q.hl)) c.hl = q.hl.map((h) => ({ ...h })); } // 둥근 모서리·휜 변·구멍
       if (q.s === 'bar' && q.tp > 0 && q.tp < 1) c.tp = q.tp;                                                        // 가늘어지는 막대
       if (q.nt) c.nt = q.nt;
       if (q.role === 'slab' || q.role === 'fix') Object.assign(c, { role: q.role, ...(q.mn ? { mn: q.mn } : {}), ...(q.gl ? { gl: true } : {}), ...(q.metal ? { metal: true } : {}) });
@@ -171,6 +171,7 @@
   function deletePart() {
     const el = cur();
     if (!el || !sel) return false;
+    if (hsel && hsel.id === sel) return holeDelete(); // 고른 구멍이 있으면 그 구멍부터 (Del 글쇠)
     const q = userParts(el).find((x) => x.id === sel);
     if (!q) { App.ui.toast('값으로 만든 부재는 지울 수 없습니다. 위 값(선반·문짝 수 등)을 바꾸거나 ‘부재로 풀기’ 한 뒤 지우세요.'); return false; }
     patch(el, '부재 지우기', { parts: userParts(el).filter((x) => x.id !== sel) }, true);
@@ -418,7 +419,7 @@
     if (tilt) return `${big()} · ${fmt(Math.abs(q.rd))}° 기울임`;
     if (q.s === 'rnd') return `${big()} · ${q.full ? '원·타원' : `모서리 R${fmt(q.r)}`}`;
     if (q.s === 'arc') return `곡선 길이 ${fmt(D().arcLen(q))} × ${fmt(q.d)} × ${fmt(q.t)} mm (휘어 붙임)`;
-    if (q.s === 'poly') return `${fmt(q.w)} × ${fmt(q.h)} × ${fmt(q.d)} mm (곡선 윤곽)`;
+    if (q.s === 'poly') { const [ku, kv, ka] = D().planeOf(q), z = [q.w, q.d, q.h], n = Array.isArray(q.hl) ? q.hl.length : 0; return `${fmt(z[ku])} × ${fmt(z[kv])} mm · 두께 ${fmt(z[ka])}${D().curvy(q) ? ' (곡선 윤곽)' : D().rectPoly(q) ? '' : ' (모양 판)'}${n ? ` · 구멍 ${n}` : ''}`; } // 윤곽 면의 두 치수 · 두께 (3.17)
     if (q.s === 'bar') return `길이 ${fmt(D().lenOf(q))} mm (비스듬히)`;
     if (q.role === 'bar') return `길이 ${fmt(D().lenOf(q))} mm`;
     return big();
@@ -509,6 +510,8 @@
     const vtab = q.s === 'poly' && Array.isArray(q.pts) && q.pts.length <= 24 && !rot2 ? vertexTable(q) : '';
     const shapeSum = q.s === 'poly' ? `다각형 · 꼭짓점 ${q.pts.length}개` : q.s === 'rnd' ? (q.full ? '원·타원' : `모서리 R${fmt(q.r)}`) : q.s === 'arc' ? '휘어 붙임' : q.s === 'bar' || q.role === 'bar' ? (q.tp > 0 && q.tp < 1 ? `막대 · 끝 ${Math.round(q.tp * 100)}%` : '막대') : '네모';
     const canMove = panel && !curved && !tilt;
+    const canHole = panel && q.s !== 'bar' && q.s !== 'arc' && !turned, HL = q.s === 'poly' && Array.isArray(q.hl) ? q.hl : [];
+    const holeSec = canHole || HL.length ? holeTable(q, HL, canHole) : '';
     return `${head}
       ${secHtml('p-base', '이름·자재', joinSum([M.name, finName]), base)}
       ${secHtml('p-size', '크기', q.s === 'bar' ? `길이 ${fmt(D().lenOf(q))} mm` : partSize(q), size, true)}
@@ -516,8 +519,18 @@
       ${secHtml('p-pos', '자리 · 옮기기', where.replace('자리 ', ''), pos, true)}
       ${secHtml('p-rot', '돌리기', rot2 ? '두 방향으로 돌림' : tilt ? `${fmt(Math.abs(q.rd))}° 기울임` : turned ? '돌림' : '반듯함', rot, turned)}
       ${secHtml('p-shape', '모양 고치기', shapeSum, shape)}
+      ${holeSec ? secHtml('p-hole', '구멍', HL.length ? `${HL.length}개 · ${HL.slice(0, 3).map(holeName).join(', ')}${HL.length > 3 ? '…' : ''}` : '없음 · 전선·손잡이 구멍', holeSec, !!HL.length) : ''}
       ${canMove ? secHtml('p-mv', '3D에서 움직임 (문·서랍)', (MV.find((x) => x[0] === (q.mv || '')) || MV[0])[1], `<div class="field"><div class="field-row">${sel2('mv', MV, q.mv || '')}</div></div><p class="props-meta">문(경첩 방향)이나 서랍으로 정하면 3D 보기에서 열립니다.</p>`, !!q.mv) : ''}
       <div class="ds-part-foot"><button type="button" class="btn" data-act="ds-part-copy">부재 복제</button><button type="button" class="btn btn-danger" data-act="ds-part-del">부재 지우기</button></div>`;
+  }
+  /** 구멍 표 (3.17): 구멍마다 크기(누르면 숫자 창)·자리(왼쪽·아래 끝에서 가운데까지)·지우기, 아래에 ‘구멍 뚫기’ */
+  function holeTable(q, HL, canAdd) {
+    const view = FACE_VIEW[q.ax] || 'front', en = holeEnds(view), R = D().holeRings(q);
+    const cell = (k, i, v, lab) => `<input type="text" inputmode="decimal" data-part="${k}${i}" value="${fmt(v).replace(/,/g, '')}" autocomplete="off" aria-label="구멍 ${i + 1} ${lab} (mm)">`;
+    const rows = HL.map((h, i) => `<tr class="${R[i] && !R[i].ok ? 'is-bad' : ''}"><th scope="row">${i + 1}</th><td><button type="button" class="btn btn-sm" data-act="ds-hole-edit" data-i="${i}" title="모양·크기를 숫자로">${esc(holeName(h))}</button></td><td>${cell('hu', i, h.u, `${en[0]} 끝에서`)}</td><td>${cell('hv', i, h.v, `${en[1]} 끝에서`)}</td><td><button type="button" class="btn btn-sm ds-hole-x" data-act="ds-hole-del" data-i="${i}" aria-label="구멍 ${i + 1} 지우기" title="지우기">✕</button></td></tr>`).join('');
+    return `${HL.length ? `<div class="ds-vtab-wrap"><table class="ds-vtab ds-htab"><thead><tr><th>#</th><th>크기</th><th>${en[0]}</th><th>${en[1]}</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
+      <p class="props-meta">자리는 판의 ${en[0]}·${en[1]} 끝에서 구멍 가운데까지 (${{ front: '정면도', top: '평면도', side: '측면도' }[view]}). 빨간 줄은 판 밖·겹침이라 뚫리지 않습니다.</p>` : '<p class="props-meta">책상 상판의 전선 구멍, 손잡이 구멍, 싱크 자리처럼 판에 원·네모·긴 구멍을 뚫습니다. 부재표에는 구멍 크기·개수가 적힙니다.</p>'}
+      ${canAdd && HL.length < 20 ? '<div class="btn-row"><button type="button" class="btn" data-act="ds-part-hole">＋ 구멍 뚫기</button></div>' : ''}`;
   }
   /** 모양 판의 꼭짓점 치수 표: 뾰족한 꼭짓점 자리(조절점)를 모양의 왼쪽 아래에서 잰 가로·세로 mm, 둥글게 깎는 R, 다음 꼭짓점까지 변 길이.
       칸을 고치면 그 꼭짓점만 옮겨짐 (그림에 적히는 변 길이·R과 같은 값) */
@@ -647,7 +660,7 @@
     let html = head;
     if (b.spec.length) html += sec('마감사양', '', b.spec.map((t) => { const i = t.indexOf(':'); return tr(i > 0 ? t.slice(0, i) : t, i > 0 ? t.slice(i + 1).trim() : ''); }));
     b.sheets.forEach((s) => {
-      const rows = b.panels.filter((r) => r.g === s.g).map((r) => tr(r.n, `${r.q}장`, `${fmt(r.l)} × ${fmt(r.w)} × ${fmt(r.t)} mm${r.cut === 'poly' ? ' · 다각형 (윤곽대로 자름)' : ''}${r.nt ? ` · ${r.nt}` : ''}`, '', r.tag));
+      const rows = b.panels.filter((r) => r.g === s.g).map((r) => tr(r.n, `${r.q}장`, `${fmt(r.l)} × ${fmt(r.w)} × ${fmt(r.t)} mm${r.cut === 'poly' ? ' · 다각형 (윤곽대로 자름)' : ''}${r.nt ? ` · ${r.nt}` : ''}${r.hd ? ` · 구멍 ${r.hd}` : ''}`, '', r.tag));
       rows.push(tr(`원장 (${s.sh} × ${s.sw})`, `${s.count}장`, `넓이 ${s.area}㎡ · 약 ${s.kg}kg · 톱날 3mm 어림`, 'total'));
       html += sec(s.mat, '재단 치수: 길이 × 폭 × 두께', rows);
     });
@@ -870,13 +883,16 @@
   const FACE_VIEW = { y: 'front', z: 'top', x: 'side' }; // 그 축을 마주 보는 그림
   const VIEW_AX = { front: 'y', top: 'z', side: 'x' };       // 그림을 마주 보는 축 (돌리기)
   let vsel = null;      // 다각형에서 고른 꼭짓점·변 { id, k: 'v'|'e', i } — 아래 막대에서 둥글게·곡선·지우기
+  let hsel = null;      // 고른 구멍 { id, i } (3.17) — 아래 막대에서 크기·복제·지우기
   /** 다각형의 조절점 (절대 좌표, 그 면의 두 축) */
   const absPts = (q) => { const [ku, kv] = D().planeOf(q), lo = [q.x, q.y, q.z]; return q.pts.map(([u, v]) => [lo[ku] + u, lo[kv] + v]); };
-  /** 조절점을 바꾼 다각형: 둘러싼 네모를 다시 (둥근 모서리·휜 변까지). more: { rv, bw }를 주면 그것으로 */
+  /** 조절점을 바꾼 다각형: 둘러싼 네모를 다시 (둥근 모서리·휜 변까지). more: { rv, bw, hla }를 주면 그것으로.
+      구멍(3.17)은 절대 자리 그대로 (꼭짓점을 옮겨도 구멍은 제자리) — hla: 절대 가운데의 구멍들 */
   function refit(base, abs, more = {}) {
     const [, , ka] = D().planeOf(base), lo = [base.x, base.y, base.z], rv = 'rv' in more ? more.rv : base.rv, bw = 'bw' in more ? more.bw : base.bw;
-    const P = D().polyOn(base.ax || 'y', base.n, base.m, abs, lo[ka], [base.w, base.d, base.h][ka], { rv, bw });
-    return { x: P.x, y: P.y, z: P.z, w: P.w, d: P.d, h: P.h, pts: P.pts, ...('rv' in more ? { rv } : {}), ...('bw' in more ? { bw } : {}) };
+    const hla = 'hla' in more ? more.hla : D().holesAbs(base);
+    const P = D().polyOn(base.ax || 'y', base.n, base.m, abs, lo[ka], [base.w, base.d, base.h][ka], { rv, bw, ...(hla && hla.length ? { hla } : {}) });
+    return { x: P.x, y: P.y, z: P.z, w: P.w, d: P.d, h: P.h, pts: P.pts, ...('rv' in more ? { rv } : {}), ...('bw' in more ? { bw } : {}), ...(hla || 'hla' in more ? { hl: P.hl } : {}) };
   }
   /** 각도 붙임: Alt면 1°씩, 아니면 5°씩 — 15°의 배수엔 2.5°, 90°의 배수엔 4° 안이면 붙음 */
   const snapDeg = (v, free) => { if (free) return Math.round(v); const r90 = Math.round(v / 90) * 90; if (Math.abs(v - r90) < 4) return r90; const r15 = Math.round(v / 15) * 15; return Math.abs(v - r15) < 2.5 ? r15 : Math.round(v / 5) * 5; };
@@ -949,7 +965,9 @@
     if (q.s === 'arc') return out;
     if (q.s === 'poly' && !D().rotated(q)) { // 다각형: 윤곽이 놓인 면을 마주 보는 그림에서 꼭짓점(끌어 옮김)과 변 가운데(끌면 꼭짓점이 생김, 휜 변은 휘는 정도)
       const view = FACE_VIEW[q.ax] || 'front';
-      if (!Array.isArray(q.pts) || q.pts.length > 24 || !shownViews().includes(view)) return out;
+      if (!shownViews().includes(view)) return out;
+      if (Array.isArray(q.hl)) { const [ku, kv] = D().planeOf(q), lo = [q.x, q.y, q.z]; q.hl.forEach((h, i) => { const p = DD().paperOf(L, view, lo[ku] + h.u, lo[kv] + h.v); out.push({ view, kind: 'hole', i, x: p.x, y: p.y }); }); } // 구멍 가운데 (3.17)
+      if (!Array.isArray(q.pts) || q.pts.length > 24) return out;
       const P = absPts(q);
       P.forEach((pt, i) => { const p = DD().paperOf(L, view, pt[0], pt[1]); out.push({ view, kind: 'vtx', i, x: p.x, y: p.y }); });
       if (P.length < 24) P.forEach((pt, i) => {
@@ -1059,6 +1077,8 @@
   /** 고른 모양 판의 변 길이·R 글자를 눌렀을 때 (3.16): R은 그 꼭짓점의 반지름, 변은 길이와 늘어나는 쪽(← 양쪽 →)을 골라 */
   async function editPolyLabel(t) {
     const el = cur(), q = el && userParts(el).find((x) => x.id === t.id);
+    if (t.kind === 'hu' || t.kind === 'hv') { await holePosEdit(t); return; } // 구멍 자리 숫자 (3.17)
+    if (t.kind === 'hs') { hsel = { id: t.id, i: t.i }; vsel = null; quickKey = ''; renderQuick(); render(); await holeEdit(); return; } // 구멍 크기 글자
     if (!q || q.s !== 'poly' || t.i >= q.pts.length) return;
     const i = t.i, P = absPts(q), n = P.length;
     if (t.kind === 'rad') { vsel = { id: q.id, k: 'v', i }; quickKey = ''; renderQuick(); render(); await vertexRound(0, true); return; }
@@ -1129,7 +1149,7 @@
     if (more.rv && !more.rv.some((r) => r > 0)) more.rv = undefined;
     return refit(q, abs, more);
   }
-  let cycleTip = false, vselTip = false;
+  let cycleTip = false, vselTip = false, hselTip = false;
   let closeShow = () => {};
   /** 접어 둔 휴대폰 화면: 위 막대에서 고른 뒤 막대를 닫음 */
   const closeTopBar = () => { if (App.ui.bars) App.ui.bars.set('top', false); }; // 휴대폰의 설계물·표시 메뉴 닫기 (init에서 채움)
@@ -1230,7 +1250,7 @@
           if (vsel && vsel.id === g.id) vsel = null;
         }
       }
-      if (!g.started) { g.started = true; App.doc.begin(g.kind === 'move' ? '부재 옮기기' : g.kind === 'size' ? '크기 바꾸기' : g.kind === 'turn' ? '부재 돌리기' : g.kind === 'bend' ? '변 휘기' : '부재 크기 바꾸기'); DD().freeze(g.el); }
+      if (!g.started) { g.started = true; App.doc.begin(g.kind === 'move' ? '부재 옮기기' : g.kind === 'size' ? '크기 바꾸기' : g.kind === 'turn' ? '부재 돌리기' : g.kind === 'bend' ? '변 휘기' : g.kind === 'hole' ? '구멍 옮기기' : '부재 크기 바꾸기'); DD().freeze(g.el); if (g.kind === 'hole') { hsel = { id: g.id, i: g.h.i }; vsel = null; quickKey = ''; } }
       const { ha, va } = axesOf(g.view);
       const du = ev.world.x - this.press.world.x, dv = -(ev.world.y - this.press.world.y); // 종이의 y는 아래로, 부재의 세로 축은 위로
       const o = g.orig, step = ev.alt ? 1 : grid(), tol = (App.pointerTouch ? 10 : 7) / App.plan.view.scale, dz = (App.pointerTouch ? 8 : 3) / App.plan.view.scale;
@@ -1271,6 +1291,23 @@
         const bu = Math.min(...abs.map((p) => p[0])), bv = Math.min(...abs.map((p) => p[1]));
         const lev = V.j != null ? ` · 점 ${V.j + 1}과 수평` : '', plb = U.j != null ? ` · 점 ${U.j + 1}과 수직` : '';
         g.text = `점 ${i + 1} · ${fmt(abs[i][0] - bu)}, ${fmt(abs[i][1] - bv)}${lev}${plb}`;
+      } else if (g.kind === 'hole') { // 구멍 (3.17): 가운데를 끌어 옮김 — 판 가운데 줄·다른 구멍과 줄 맞춤, 아니면 간격(판 끝에서 잰 값)에
+        const base = g.orig, [ku, kv] = D().planeOf(base), lo = [base.x, base.y, base.z], z = [base.w, base.d, base.h], i = g.h.i, h = base.hl[i];
+        const pick = (c, axis, d0) => {
+          const key = c ? 'v' : 'u', c0 = h[key], mid = (c ? z[kv] : z[ku]) / 2;
+          if (Math.abs(d0) < dz && !ev.alt) return c0;
+          const val = c0 + d0;
+          if (ev.alt) return r1(val);
+          if (Math.abs(val - mid) <= tol) { guides.push({ axis, at: lo[axis] + mid }); return r1(mid); }
+          let best = null;
+          base.hl.forEach((o2, j) => { if (j === i) return; const d = o2[key] - val; if (Math.abs(d) <= tol && (best == null || Math.abs(d) < Math.abs(best))) best = d; });
+          if (best != null) { guides.push({ axis, at: lo[axis] + val + best }); return r1(val + best); }
+          return r1(snapTo(val, step));
+        };
+        const nu = pick(0, ku, du), nv = pick(1, kv, dv);
+        next = { hl: base.hl.map((x, j) => (j === i ? { ...x, u: nu, v: nv } : x)) };
+        const okH = D().holeRings({ ...base, ...next })[i].ok, en = holeEnds(g.view);
+        g.text = `구멍 ${i + 1} · ${en[0]} ${fmt(nu)} · ${en[1]} ${fmt(nv)}${okH ? '' : ' · 뚫리지 않음'}`;
       } else if (g.kind === 'bend') { // 휜 변: 호 꼭대기를 끌어 휘는 정도 (변과 직각 방향으로 움직인 만큼, 0 가까이면 곧게)
         const P = absPts(o), i = g.h.i, A = P[i], B = P[(i + 1) % P.length], Lc = Math.hypot(B[0] - A[0], B[1] - A[1]) || 1, nx = -(B[1] - A[1]) / Lc, ny = (B[0] - A[0]) / Lc;
         let sv = ((Array.isArray(o.bw) && +o.bw[i]) || 0) + du * nx + dv * ny;
@@ -1332,7 +1369,7 @@
       if (g && g.started) {
         if (g.kind === 'vtx') tidyPoly(g); // 이웃 점에 겹치거나 한 줄에 놓인 꼭짓점은 없앰
         steady(() => { DD().freeze(null); App.doc.commit(); });
-        if (['size', 'turn', 'vtx', 'bend', 'lbox'].includes(g.kind)) { formKey = ''; quickKey = ''; }
+        if (['size', 'turn', 'vtx', 'bend', 'lbox', 'hole'].includes(g.kind)) { formKey = ''; quickKey = ''; }
         refreshPanes(); keepSoon(true); render(); return;
       }
       if (!press || dragged(ev, press)) { this.cellTap = null; return; }
@@ -1340,15 +1377,23 @@
       if (lab) { editDim(lab); return; }
       if (g && g.kind === 'arw') { const sh = [0, 0, 0]; sh[g.h.ax] = g.h.sg * step; const now = cur(), qq = now && userParts(now).find((x) => x.id === g.id); if (qq) { setPart(now, qq.id, moved(qq, sh), '부재 옮기기'); keepSoon(true); } return; } // 화살표를 누름: 한 칸
       if (g && g.kind === 'turn') { tiltPart(g.view); return; }                                        // 돌리기 점을 누름: 각도를 숫자로
+      if (g && g.kind === 'hole') { // 구멍 가운데를 누름 (3.17): 골라서 아래 막대에 크기·복제·지우기
+        const same = hsel && hsel.id === g.id && hsel.i === g.h.i;
+        hsel = same ? null : { id: g.id, i: g.h.i }; vsel = null;
+        quickKey = ''; renderQuick(); render();
+        if (!same && !hselTip) { hselTip = true; App.ui.toast('구멍을 골랐습니다 — 아래에서 크기·복제·지우기. 끌면 옮겨지고, 자리 숫자를 눌러 고쳐도 됩니다.'); }
+        return;
+      }
       if (g && (g.kind === 'vtx' || g.kind === 'mid')) {                                                // 꼭짓점·변을 누름: 골라서 아래 막대에 둥글게·곡선·지우기
         const k = g.kind === 'vtx' ? 'v' : 'e', same = vsel && vsel.id === g.id && vsel.k === k && vsel.i === g.h.i;
-        vsel = same ? null : { id: g.id, k, i: g.h.i };
+        vsel = same ? null : { id: g.id, k, i: g.h.i }; hsel = null;
         quickKey = ''; renderQuick(); render();
         if (!same && !vselTip) { vselTip = true; App.ui.toast(k === 'v' ? '꼭짓점을 골랐습니다 — 아래에서 둥글게 하거나 지웁니다. 끌면 옮겨집니다.' : '변을 골랐습니다 — 아래 ‘곡선으로’를 누른 뒤 가운데 점을 끌면 휘는 정도가 바뀝니다.'); }
         return;
       }
       if (g && g.kind !== 'move') return; // 손잡이를 눌렀다 뗌: 그대로
       if (vsel) { vsel = null; quickKey = ''; }
+      if (hsel) { hsel = null; quickKey = ''; }
       const el = cur(), stack = this.stack;
       this.stack = null;
       if (stack && sel) { // 이미 고른 부재를 다시 누름: 그 자리 뒤에 있는 부재로 (끝이면 맨 앞으로)
@@ -1376,6 +1421,7 @@
       render();
     }
     escape() {
+      if (hsel && hsel.id === sel) { hsel = null; quickKey = ''; renderQuick(); render(); return true; } // 고른 구멍부터 풂
       if (vsel && vsel.id === sel) { vsel = null; quickKey = ''; renderQuick(); render(); return true; } // 고른 꼭짓점·변부터 풂
       if (sel) { sel = null; formKey = ''; refreshPanes(); render(); return true; }
       const xk = ext(cur());
@@ -1457,6 +1503,12 @@
           if (k.curved) { ctx.moveTo(k.x, k.y - r * 1.3); ctx.lineTo(k.x + r * 1.3, k.y); ctx.lineTo(k.x, k.y + r * 1.3); ctx.lineTo(k.x - r * 1.3, k.y); ctx.closePath(); } else ctx.rect(k.x - r, k.y - r, r * 2, r * 2);
           ctx.fillStyle = k.curved ? '#ffe8cc' : 'rgba(255,255,255,0.92)'; ctx.fill();
           ctx.lineWidth = 1.5 * px; ctx.strokeStyle = '#e8590c'; ctx.stroke();
+        } else if (k.kind === 'hole') { // 구멍 가운데 (3.17): 청록 테의 흰 점에 십자 — 고른 구멍은 청록으로 채움
+          const r = (touch ? 8 : 5.5) * px, on = !!(hsel && hsel.id === sel && hsel.i === k.i), e = r * 0.55;
+          ctx.beginPath(); ctx.arc(k.x, k.y, r, 0, Math.PI * 2); ctx.fillStyle = on ? TEAL : '#ffffff'; ctx.fill();
+          ctx.lineWidth = 2.2 * px; ctx.strokeStyle = TEAL; ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(k.x - e, k.y); ctx.lineTo(k.x + e, k.y); ctx.moveTo(k.x, k.y - e); ctx.lineTo(k.x, k.y + e);
+          ctx.lineWidth = 1.5 * px; ctx.strokeStyle = on ? '#ffffff' : TEAL; ctx.stroke();
         } else { // 부재 크기·막대 끝·꼭짓점: 흰 점에 주황 테
           const r = (touch ? 8 : 5.5) * px;
           ctx.beginPath(); ctx.arc(k.x, k.y, r, 0, Math.PI * 2);
@@ -1542,7 +1594,7 @@
   let polyTaps = []; // 그림에 적은 고른 모양 판의 변 길이·R 글자 자리 { kind: 'edge'|'rad', i, id, view, r } — 누르면 숫자로 고침
   function polyDims(plan, el, q, hs = []) {
     const view = FACE_VIEW[q.ax] || 'front';
-    if (!shownViews().includes(view) || !Array.isArray(q.pts) || q.pts.length < 3 || q.pts.length > 40) return;
+    if (!shownViews().includes(view) || !Array.isArray(q.pts) || q.pts.length < 3 || (q.pts.length > 40 && !(Array.isArray(q.hl) && q.hl.length))) return;
     const ctx = plan.ctx, sc = plan.view.scale, px = 1 / sc, L = DD().layout(el), P = absPts(q), n = P.length, S = P.map(([u, v]) => DD().paperOf(L, view, u, v));
     const area = S.reduce((t, p, i) => { const r = S[(i + 1) % n]; return t + p.x * r.y - r.x * p.y; }, 0), sg = area >= 0 ? 1 : -1; // 종이 좌표에서 바깥쪽 = sg·(dy, −dx)
     const vr = plan.view.worldRect(plan.width, plan.height), ins = plan.insets || {};
@@ -1561,7 +1613,7 @@
     ctx.save();
     if (D().curvy(q)) { ctx.strokeStyle = 'rgba(232,89,12,0.5)'; ctx.lineWidth = 1 * px; ctx.setLineDash([4 * px, 3 * px]); ctx.beginPath(); S.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y))); ctx.closePath(); ctx.stroke(); ctx.setLineDash([]); }
     ctx.font = `700 ${11 * px}px ${UIFONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    for (let i = 0; i < n; i++) {
+    for (let i = 0; i < (n <= 40 ? n : 0); i++) {
       const a = S[i], b = S[(i + 1) % n], sl = Math.hypot(b.x - a.x, b.y - a.y), cl = sl > 0 ? clipSeg(a, b, box) : null;
       if (!cl || (cl[1] - cl[0]) * sl < 34 * px) continue; // 화면에 보이는 부분이 너무 짧음
       const t = fmt(Math.hypot(P[(i + 1) % n][0] - P[i][0], P[(i + 1) % n][1] - P[i][1])), tw = ctx.measureText(t).width + 8 * px;
@@ -1572,7 +1624,7 @@
       const tries = [0, -0.2, 0.2, -0.34, 0.34, -0.44, 0.44].map((d) => tm + d * span);
       [[1, 0], [1, 12], [-1, 0], [-1, 12]].some(([sd, ex]) => tries.some((tt) => { const o = off + ex * px + Math.max(0, sd * bo); return put(t, a.x + (b.x - a.x) * tt + sd * nx * o, a.y + (b.y - a.y) * tt + sd * ny * o, '#c2410c', { kind: 'edge', i }); }));
     }
-    if (Array.isArray(q.rv)) q.rv.forEach((r, i) => { // 둥근 꼭짓점: 호 안쪽에 R (실제로 깎이는 반지름), 자리가 없으면 조절점 바깥에
+    if (n <= 40 && Array.isArray(q.rv)) q.rv.forEach((r, i) => { // 둥근 꼭짓점: 호 안쪽에 R (실제로 깎이는 반지름), 자리가 없으면 조절점 바깥에
       if (!(r > 0)) return;
       const f = D().filletPts(P[(i + n - 1) % n], P[i], P[(i + 1) % n], r), bw = Array.isArray(q.bw) ? q.bw : [];
       if (!f || Math.abs(+bw[(i + n - 1) % n] || 0) > 0.05 || Math.abs(+bw[i] || 0) > 0.05) return;
@@ -1580,6 +1632,36 @@
       const t = `R${fmt(Math.round(Math.min(r, maxRound(P, i))))}`;
       [[mp, 16], [mp, 30], [vp, -22]].some(([o, k]) => put(t, o.x + ux * k * px, o.y + uy * k * px, '#7048e8', { kind: 'rad', i }));
     });
+    const HR = D().holeRings(q);
+    if (HR.length) { // 구멍 (3.17): 뚫리지 않는 것은 빨간 점선, 고른 것은 청록 테 + 왼쪽·아래 끝에서 가운데까지 치수(누르면 고침), 구멍마다 크기 글자(누르면 고침)
+      const [ku, kv] = D().planeOf(q), lo = [q.x, q.y, q.z], u0 = lo[ku], v0 = lo[kv], TEAL = plan.colors.accent || '#0b7285', RED = '#c92a2a';
+      const hi = hsel && hsel.id === q.id && hsel.i < HR.length ? hsel.i : -1;
+      const RSs = HR.map(({ ring }) => ring.map(([u, v]) => DD().paperOf(L, view, u, v)));
+      const ring = (RS) => { ctx.beginPath(); RS.forEach((p, k) => (k ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y))); ctx.closePath(); };
+      HR.forEach(({ ok }, i) => {
+        if (ok && i !== hi) return;
+        ctx.save();
+        if (!ok) { ctx.strokeStyle = '#e03131'; ctx.lineWidth = 1.6 * px; ctx.setLineDash([5 * px, 4 * px]); ring(RSs[i]); ctx.stroke(); }
+        if (i === hi) { ctx.setLineDash([]); ctx.strokeStyle = ok ? TEAL : RED; ctx.globalAlpha = 0.4; ctx.lineWidth = 6 * px; ring(RSs[i]); ctx.stroke(); }
+        ctx.restore();
+      });
+      if (hi >= 0) { // 고른 구멍의 자리: 판 왼쪽(앞) 끝 → 가운데, 아래(앞) 끝 → 가운데
+        const h = HR[hi].h, C = DD().paperOf(L, view, u0 + h.u, v0 + h.v), A = DD().paperOf(L, view, u0, v0 + h.v), B = DD().paperOf(L, view, u0 + h.u, v0);
+        const wide = Math.abs(C.x - A.x) > 14 * px, tall = Math.abs(C.y - B.y) > 14 * px;
+        ctx.save(); ctx.strokeStyle = TEAL; ctx.lineWidth = 1 * px; ctx.setLineDash([]); ctx.beginPath();
+        if (wide) { ctx.moveTo(A.x, A.y); ctx.lineTo(C.x, C.y); ctx.moveTo(A.x, A.y - 5 * px); ctx.lineTo(A.x, A.y + 5 * px); }
+        if (tall) { ctx.moveTo(B.x, B.y); ctx.lineTo(C.x, C.y); ctx.moveTo(B.x - 5 * px, B.y); ctx.lineTo(B.x + 5 * px, B.y); }
+        ctx.stroke(); ctx.restore();
+        if (wide) { const t = fmt(h.u); [-9, 9].some((dy) => put(t, (A.x + C.x) / 2, A.y + dy * px, TEAL, { kind: 'hu', i: hi })); }
+        if (tall) { const t = fmt(h.v), tw = ctx.measureText(t).width + 8 * px; [1, -1].some((sd) => put(t, B.x + sd * (tw / 2 + 4 * px), (B.y + C.y) / 2, TEAL, { kind: 'hv', i: hi })); }
+      }
+      HR.forEach(({ h, ok }, i) => { // 크기 글자: 구멍 위 (안 되면 아래·오른쪽·왼쪽)
+        let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+        RSs[i].forEach((p) => { if (p.x < x0) x0 = p.x; if (p.x > x1) x1 = p.x; if (p.y < y0) y0 = p.y; if (p.y > y1) y1 = p.y; });
+        const t = holeName(h), tw = ctx.measureText(t).width + 8 * px, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+        [[cx, y0 - 10 * px], [cx, y1 + 10 * px], [x1 + tw / 2 + 4 * px, cy], [x0 - tw / 2 - 4 * px, cy]].some(([x, y]) => put(t, x, y, ok ? TEAL : RED, { kind: 'hs', i }));
+      });
+    }
     ctx.restore();
   }
   /** 그리기 도구 공통: 어느 그림에서 시작했는지와 그 그림의 두 축 값 (그림 하나를 볼 때는 그 그림에서만) */
@@ -1923,6 +2005,7 @@
       const n = poly.length;
       poly.forEach((pp, i) => { take({ x: pp[0], y: pp[1] }, 'pt', 0); const r = poly[(i + 1) % n]; if (Math.hypot(r[0] - pp[0], r[1] - pp[1]) * sc > 36) take({ x: (pp[0] + r[0]) / 2, y: (pp[1] + r[1]) / 2 }, 'mid', 1); });
       if (q.s === 'poly' && (q.ax || 'y') === face && !D().rotated(q)) absPts(q).forEach(([u, v]) => take(DD().paperOf(L, view, u, v), 'pt', 0)); // 둥근 꼭짓점의 뾰족한 자리
+      if (q.s === 'poly' && (q.ax || 'y') === face && !D().rotated(q)) (D().holesAbs(q) || []).forEach((h) => take(DD().paperOf(L, view, h.u, h.v), 'pt', 0)); // 구멍 가운데 (3.17)
     });
     if (!best) shapes.forEach(({ poly }) => { // 변 위 (가장 가까운 점)
       const n = poly.length;
@@ -2540,8 +2623,9 @@
     const blank = !q && !cell && el.kind === 'free' && !D().build(el).parts.some((x) => !x.halo); // 아직 아무것도 없는 자유 설계: 통부터 만들 수 있게
     const open = addOpen == null ? (tight ? blank : el.kind === 'free') : addOpen;
     if (vsel && (!q || vsel.id !== q.id || q.s !== 'poly' || !user || vsel.i >= q.pts.length)) vsel = null; // 다른 것을 골랐거나 되돌리기로 없어진 꼭짓점
-    const vs = vsel ? `${vsel.k}${vsel.i}:${vsel.k === 'v' ? (q.rv || [])[vsel.i] || 0 : (q.bw || [])[vsel.i] || 0}:${q.pts.length}` : '';
-    const key = q ? `${el.id}|${q.id}|${user ? 'u' : 'g'}|${v}|${step}|${q.s}|${q.n}|${q.mv || ''}|${compact}|${barOpen}|${top3d}|${D().tilted(q) ? 't' : ''}${D().rotated(q) ? 'r' : ''}|${q.role}|${vs}`
+    if (hsel && (!q || hsel.id !== q.id || q.s !== 'poly' || !user || !Array.isArray(q.hl) || hsel.i >= q.hl.length)) hsel = null; // 다른 것을 골랐거나 없어진 구멍
+    const vs = vsel ? `${vsel.k}${vsel.i}:${vsel.k === 'v' ? (q.rv || [])[vsel.i] || 0 : (q.bw || [])[vsel.i] || 0}:${q.pts.length}` : hsel ? `h${hsel.i}:${JSON.stringify(q.hl[hsel.i])}:${D().holeRings(q)[hsel.i].ok}` : '';
+    const key = q ? `${el.id}|${q.id}|${user ? 'u' : 'g'}|${v}|${step}|${q.s}|${q.n}|${q.mv || ''}|${compact}|${barOpen}|${top3d}|${D().tilted(q) ? 't' : ''}${D().rotated(q) ? 'r' : ''}|${q.role}|${vs}|${(q.hl || []).length}`
       : cell ? `${el.id}|cell|${cell.x.join()}|${cell.z.join()}|${cellKind}|${compact}` : `${el.id}|none|${open}|${el.kind === 'free'}|${compact}|${stray ? stray.count : 0}|${blank}|${tight}`;
     // 접어 둔 휴대폰 화면: 고른 것이 있거나 넣기 줄을 폈으면 아래 줄을 이 막대가 차지함 (도구·화면 맞춤 단추는 잠깐 숨음)
     if (stageEl) stageEl.classList.toggle('has-dsq', !!(q || cell || open));
@@ -2549,7 +2633,7 @@
     const sizeText = q ? (q.s === 'bar' ? `길이 ${fmt(D().lenOf(q))}` : q.s === 'arc' ? `곡선 ${fmt(D().arcLen(q))}` : `${fmt(q.w)} × ${fmt(q.d)} × ${fmt(q.h)}`) : '';
     if (key !== quickKey) {
       quickKey = key;
-      bar.dataset.state = q ? (user ? (vsel ? 'vsel' : 'part') : 'gen') : cell ? 'cell' : 'add';
+      bar.dataset.state = q ? (user ? (vsel ? 'vsel' : hsel ? 'hsel' : 'part') : 'gen') : cell ? 'cell' : 'add';
       bar.classList.toggle('is-3d', v === 'iso');
       bar.classList.toggle('is-compact', compact);
       bar.classList.toggle('is-open', !!(q && user && barOpen));
@@ -2574,6 +2658,14 @@
             <button type="button" class="btn ds-q-x" data-dq="vclose" aria-label="변 고르기 풀기" title="풀기 (Esc)">✕</button>
           </div>`;
         }
+      } else if (q && user && hsel) { // 고른 구멍 (3.17): 이름(누르면 숫자로) · 복제 · 지우기
+        const h = q.hl[hsel.i], ok = D().holeRings(q)[hsel.i].ok, en = holeEnds(FACE_VIEW[q.ax] || 'front');
+        bar.innerHTML = `<div class="ds-q-row ds-q-main ds-q-vsel ds-q-hsel">
+            <button type="button" class="btn ds-q-name" data-dq="h-edit" title="구멍 모양·크기·자리를 숫자로"><b>구멍 ${hsel.i + 1} · ${esc(holeName(h))}</b><small>${ok ? `${esc(en[0])} ${esc(fmt(h.u))} · ${esc(en[1])} ${esc(fmt(h.v))}` : '판 밖·겹침 — 안 뚫림'}</small></button>
+            <button type="button" class="btn" data-dq="h-dup" title="옆에 같은 구멍 하나 더">복제</button>
+            <button type="button" class="btn btn-danger" data-dq="h-del" title="이 구멍 지우기 (Del)">지우기</button>
+            <button type="button" class="btn ds-q-x" data-dq="hclose" aria-label="구멍 고르기 풀기" title="풀기 (Esc)">✕</button>
+          </div>`;
       } else if (q && user) {
         const dp = top3d ? DEPTH.top : DEPTH[v] || DEPTH.front, curved = q.s === 'poly' || q.s === 'arc', tilt = D().turned(q);
         bar.innerHTML = `
@@ -2582,7 +2674,7 @@
             ${q.s === 'arc' ? '' : '<button type="button" class="btn" data-dq="rot" title="지금 보는 면에서 90° 돌리기 (세우기·눕히기)">90°</button>'}
             <button type="button" class="btn" data-dq="dup" title="옆이나 위에 하나 더 (Ctrl+D)">복제</button>
             <button type="button" class="btn btn-danger" data-dq="del" title="이 부재 지우기 (Del)">삭제</button>
-            <button type="button" class="btn ds-q-morebtn" data-dq="more" aria-expanded="${barOpen}" aria-label="${barOpen ? '접기' : '더 보기: 조금씩 옮기기 · 여러 개 · 자르기 · 꺾기 · 모양 · 돌리기'}" title="조금씩 옮기기 · 여러 개 · 자르기 · 꺾기 · 모양(둥글게·다각형·화살표·별…) · 돌리기·뒤집기 · 테이퍼">${barOpen ? '접기' : '더보기'}</button>
+            <button type="button" class="btn ds-q-morebtn" data-dq="more" aria-expanded="${barOpen}" aria-label="${barOpen ? '접기' : '더 보기: 조금씩 옮기기 · 여러 개 · 자르기 · 꺾기 · 모양 · 구멍 · 돌리기'}" title="조금씩 옮기기 · 여러 개 · 자르기 · 꺾기 · 모양(둥글게·다각형·화살표·별…) · 구멍 · 돌리기·뒤집기 · 테이퍼">${barOpen ? '접기' : '더보기'}</button>
           </div>
           <div class="ds-q-row ds-q-extra ds-q-nudge">
             <button type="button" class="btn ds-q-sq" data-dq="nudge" data-d="-1,0" aria-label="왼쪽으로" title="왼쪽으로 (←)">←</button>
@@ -2599,6 +2691,7 @@
             ${curved || tilt ? '' : `<button type="button" class="btn" data-dq="cut" title="한 방향으로 여러 조각으로">자르기</button>
             <button type="button" class="btn" data-dq="bend" title="정한 자리에서 끝 쪽을 꺾어 ㄱ자로">꺾기</button>`}
             ${q.s === 'bar' || q.s === 'arc' ? '' : '<button type="button" class="btn" data-dq="shape" title="둥글게(원·타원·모서리 R) · 사다리꼴·삼각형·육각형 같은 다각형 · 네모로 되돌리기">모양</button>'}
+            ${q.role === 'panel' && q.s !== 'bar' && q.s !== 'arc' && !tilt ? `<button type="button" class="btn" data-dq="hole" title="원·네모·긴 구멍 뚫기 (전선 구멍·손잡이·싱크 자리) — 그림에서 청록 점을 끌어 옮김">${(q.hl || []).length ? `구멍 ${q.hl.length}` : '구멍'}</button>` : ''}
             <button type="button" class="btn" data-dq="tilt" aria-pressed="${tilt}" title="몇 도 돌릴지 숫자로 · 곧게 · 좌우/위아래 뒤집기 (그림에서는 주황 돌리기 점을 끌어도 됨) — 재단 치수는 그대로">돌리기</button>
             ${q.role === 'bar' && q.s !== 'rnd' ? `<button type="button" class="btn" data-dq="taper" aria-pressed="${q.tp > 0 && q.tp < 1}" title="막대 한쪽 끝을 가늘게 (테이퍼 다리)">테이퍼</button>` : ''}
           </div>`;
@@ -2676,6 +2769,11 @@
       case 'eb-edit': return edgeBend('edit');
       case 'eadd': return edgeAddPoint();
       case 'vclose': vsel = null; quickKey = ''; renderQuick(); render(); return true;
+      case 'hole': return holeAdd();
+      case 'h-edit': return holeEdit();
+      case 'h-dup': return holeDup();
+      case 'h-del': return holeDelete();
+      case 'hclose': hsel = null; quickKey = ''; renderQuick(); render(); return true;
       case 'pen-undo': { const T = App.tools.current; return T && T.undo ? T.undo() : false; }
       case 'pen-done': { const T = App.tools.current; return T && T.finish ? T.finish() : false; }
       case 'pen-quit': { const T = App.tools.current; if (T && T.escape) T.escape(); App.ui.pickTool('dselect'); return true; }
@@ -2726,6 +2824,7 @@
     made.forEach((p) => {
       if (p.s !== 'rnd') { if (p.s !== 'poly' && p.s !== 'arc') delete p.ax; delete p.r; delete p.full; } else if (!p.full) delete p.full;
       if (p.s !== 'poly' && p.s !== 'arc') { delete p.pts; delete p.pg; delete p.rv; delete p.bw; }
+      if (p.s !== 'poly') delete p.hl; // 구멍은 다각형 판에만
       if (p.s !== 'box') { delete p.ra; delete p.rd; }
       Object.keys(p).forEach((k) => { if (p[k] === undefined) delete p[k]; });
     });
@@ -3103,6 +3202,151 @@
     if (ORTHO.includes(viewNow()) && FACE_VIEW[ax] !== viewNow()) App.ui.toast(`${{ y: '정면', z: '평면', x: '측면' }[ax]}도에서 보면 바뀐 모양과 꼭짓점이 보입니다.`);
     return made;
   }
+  /* ── 구멍 (3.17): 판에 원·네모·긴 구멍. 네모 판·원판은 같은 크기의 다각형 판으로 바꿔서 뚫음 (모양·부재표는 그대로).
+     그림(윤곽을 마주 보는 그림)에서 청록 점을 끌어 옮기고, 누르면 아래 막대에서 크기·복제·지우기 ── */
+  /** 그 그림에서 구멍 자리를 재는 두 끝의 이름: [가로, 세로] — 평면도의 세로는 앞, 측면도의 가로는 앞 */
+  const holeEnds = (view) => [view === 'side' ? '앞' : '왼쪽', view === 'top' ? '앞' : '아래'];
+  /** 긴 구멍(양 끝이 반원)인지 */
+  const isSlot = (h) => !!h && h.k === 'r' && h.r > 0 && Math.abs(h.r - Math.min(h.w, h.h) / 2) < 0.06;
+  /** 구멍 이름: Ø60 · 100×40 R10 · 긴 120×30 */
+  const holeName = (h) => (!h ? '' : h.k !== 'r' ? `Ø${fmt(h.w)}` : isSlot(h) ? `긴 ${fmt(h.w)}×${fmt(h.h)}` : `${fmt(h.w)}×${fmt(h.h)}${h.r > 0 ? ` R${fmt(h.r)}` : ''}`);
+  const HOLE_PRE = [['c60', '전선 Ø60', { k: 'c', w: 60 }], ['c80', '전선 Ø80', { k: 'c', w: 80 }], ['grip', '손잡이 120×30', { k: 'r', w: 120, h: 30, r: 15 }], ['sink', '싱크 760×440', { k: 'r', w: 760, h: 440, r: 30 }]];
+  /** 새 구멍 자리: 판 가운데부터, 막히면 1/4 자리들로 (다 막히면 가운데) */
+  function holeSpot(q, h) {
+    const [ku, kv] = D().planeOf(q), z = [q.w, q.d, q.h], U = z[ku], V = z[kv], have = Array.isArray(q.hl) ? q.hl : [];
+    for (const [a, b] of [[0.5, 0.5], [0.25, 0.5], [0.75, 0.5], [0.5, 0.25], [0.5, 0.75], [0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]]) {
+      const c = { ...h, u: r1(U * a), v: r1(V * b) }, R = D().holeRings({ ...q, hl: [...have, c] });
+      if (R[R.length - 1].ok) return c;
+    }
+    return { ...h, u: r1(U / 2), v: r1(V / 2) };
+  }
+  /** 구멍 모양·크기·자리 창: 고친 구멍 (취소면 null) */
+  async function holeDialog(q, h0, title, okLabel) {
+    const [ku, kv] = D().planeOf(q), z = [q.w, q.d, q.h], U = z[ku], V = z[kv], view = FACE_VIEW[q.ax] || 'front', en = holeEnds(view);
+    let kind = h0.k !== 'r' ? 'c' : isSlot(h0) ? 's' : 'r';
+    const pr = App.ui.dialog({
+      title,
+      html: `<div class="btn-row ds-hole-pre">${HOLE_PRE.map(([id, t]) => `<button type="button" class="btn btn-sm" data-pre="${id}">${esc(t)}</button>`).join('')}</div>
+        <div class="field"><span class="field-label">모양</span>${segHtml('dsHoleK', [['c', '원'], ['r', '네모'], ['s', '긴 구멍']], kind)}</div>
+        <div class="field-grid ds-hole-size">${numField('dsHoleW', '지름', r1(h0.w))}${numField('dsHoleH', '세로', r1(h0.h || h0.w))}${numField('dsHoleR', '모서리 R', r1(h0.r || 0))}${numField('dsHoleA', '각도', r1(h0.a || 0), '°')}</div>
+        <div class="field-grid">${numField('dsHoleU', `${en[0]} 끝에서`, r1(h0.u))}${numField('dsHoleV', `${en[1]} 끝에서`, r1(h0.v))}</div>
+        <div class="btn-row"><button type="button" class="btn btn-sm" data-pre="mid">판 가운데로</button></div>
+        <p class="props-meta">자리는 구멍 <b>가운데</b>까지 — 판(${esc(fmt(U))} × ${esc(fmt(V))})의 ${en[0]}·${en[1]} 끝에서 ${{ front: '정면도', top: '평면도', side: '측면도' }[view]} 기준으로 잽니다. 그림에서 청록 점을 끌어 옮겨도 되고, 누르면 아래 막대에서 크기·복제·지우기를 고릅니다. 1200-36 처럼 셈도 됩니다.</p>`,
+      actions: [{ id: 'cancel', label: '취소' }, { id: 'ok', label: okLabel, primary: true }],
+      onOpen(body) {
+        const $ = (id) => body.querySelector(`#${id}`);
+        const sync = () => {
+          const lab = (id, t, on) => { const f = $(id).closest('.field'); f.querySelector('.field-label').textContent = t; $(id).disabled = !on; f.classList.toggle('is-off', !on); };
+          lab('dsHoleW', kind === 'c' ? '지름' : kind === 's' ? '길이' : '가로', true);
+          lab('dsHoleH', kind === 's' ? '폭' : '세로', kind !== 'c');
+          lab('dsHoleR', '모서리 R', kind === 'r');
+          lab('dsHoleA', '각도', kind !== 'c');
+        };
+        segOn(body, 'dsHoleK', (v) => { kind = v; sync(); });
+        body.addEventListener('click', (e) => {
+          const b = e.target.closest('[data-pre]');
+          if (!b) return;
+          if (b.dataset.pre === 'mid') { $('dsHoleU').value = r1(U / 2); $('dsHoleV').value = r1(V / 2); return; }
+          const p = (HOLE_PRE.find((x) => x[0] === b.dataset.pre) || [])[2];
+          if (!p) return;
+          kind = p.k === 'c' ? 'c' : isSlot(p) ? 's' : 'r';
+          body.querySelectorAll('#dsHoleK [data-v]').forEach((x) => x.setAttribute('aria-checked', String(x.dataset.v === kind)));
+          $('dsHoleW').value = p.w; $('dsHoleH').value = p.h || p.w; $('dsHoleR').value = p.r || 0;
+          sync();
+        });
+        sync();
+      },
+    });
+    const inp = document.querySelector('#dialogBody #dsHoleW');
+    if (inp && !App.pointerTouch) { inp.focus(); inp.select(); }
+    const r = await pr;
+    if (r.id !== 'ok') return null;
+    const val = (id, d) => { const v = calc(r.body.querySelector(`#${id}`).value); return Number.isFinite(v) ? v : d; };
+    const w = val('dsHoleW', h0.w), hh = val('dsHoleH', h0.h || w), rr = val('dsHoleR', 0), a = val('dsHoleA', h0.a || 0), u = val('dsHoleU', h0.u), v = val('dsHoleV', h0.v);
+    if (!(w >= 2) || (kind !== 'c' && !(hh >= 2))) { App.ui.toast('구멍 크기는 2mm 넘게 넣어 주세요.'); return null; }
+    const h = kind === 'c' ? { k: 'c', u, v, w } : { k: 'r', u, v, w, h: hh, ...(kind === 's' ? { r: Math.min(w, hh) / 2 } : rr > 0 ? { r: rr } : {}), ...(Math.abs(a) > 0.05 ? { a } : {}) };
+    return (D().cleanHoles([h]) || [])[0] || null;
+  }
+  const holeWarn = () => App.ui.toast('구멍이 판 밖으로 나가거나 다른 구멍과 겹쳐서 뚫리지 않습니다 — 빨간 점선을 끌어 옮기거나 크기를 줄이세요.');
+  /** 구멍 넣기: 고른 판에 (네모 판·원판은 다각형 판으로 바꿔서) */
+  async function holeAdd() {
+    const el = cur(), q = curPart();
+    if (!el || !q) { App.ui.toast('구멍을 낼 판을 먼저 고르세요 (직접 넣은 부재).'); return null; }
+    const built = D().build(el).parts.find((x) => x.id === q.id);
+    if (q.s === 'bar' || q.s === 'arc' || !built || built.role !== 'panel') { App.ui.toast('구멍은 판에만 낼 수 있습니다 (막대·휘는 띠·상판·기기는 안 됩니다).'); return null; }
+    if (D().turned(q)) { App.ui.toast('돌린 판은 ‘돌리기 → 곧게’ 한 뒤에 구멍을 내세요.'); return null; }
+    const conv = D().holeable(q);
+    if (!conv) { App.ui.toast(q.s === 'rnd' ? '타원 판에는 구멍을 낼 수 없습니다 — 원·네모·모서리 R·다각형 판은 됩니다.' : '이 부재에는 구멍을 낼 수 없습니다.'); return null; }
+    if ((q.hl || []).length >= 20) { App.ui.toast('구멍은 판 하나에 20개까지입니다.'); return null; }
+    if (conv.s && !D().SHEETS.find((x) => x.id === q.m)) conv.m = 'ply18'; // 다각형 판은 판재로 (모양 바꾸기와 같게)
+    const q2 = { ...q, ...conv };
+    Object.keys(q2).forEach((k) => { if (q2[k] === undefined) delete q2[k]; });
+    const h = await holeDialog(q2, holeSpot(q2, { k: 'c', w: 60 }), `구멍 뚫기 — ${q.n || '판'}`, '뚫기');
+    const now = cur();
+    if (!h || !now || !userParts(now).some((x) => x.id === q.id)) return null;
+    const hl = [...(q2.hl || []), h];
+    setPart(now, q.id, { ...conv, hl }, '구멍 뚫기');
+    hsel = { id: q.id, i: hl.length - 1 }; vsel = null; formKey = ''; quickKey = '';
+    refreshPanes(); renderQuick(); render();
+    const view = FACE_VIEW[q2.ax] || 'front', R = D().holeRings({ ...q2, hl });
+    if (!R[R.length - 1].ok) holeWarn();
+    else if (ORTHO.includes(viewNow()) && view !== viewNow()) App.ui.toast(`${{ front: '정면', top: '평면', side: '측면' }[view]}도에서 보면 구멍을 끌어 옮기고 자리 치수를 고칠 수 있습니다.`);
+    return h;
+  }
+  /** 고른 구멍 (지금 판에 있는 것): { el, q, i } 또는 null */
+  const curHole = () => { const el = cur(), q = curPart(); return el && q && hsel && hsel.id === q.id && Array.isArray(q.hl) && hsel.i < q.hl.length ? { el, q, i: hsel.i } : null; };
+  async function holeEdit() {
+    const c = curHole();
+    if (!c) return null;
+    const h = await holeDialog(c.q, c.q.hl[c.i], `구멍 ${c.i + 1} — ${c.q.n || '판'}`, '바꾸기');
+    const now = cur(), q2 = now && userParts(now).find((x) => x.id === c.q.id);
+    if (!h || !q2 || !Array.isArray(q2.hl) || c.i >= q2.hl.length) return null;
+    const hl = q2.hl.map((x, k) => (k === c.i ? h : x));
+    setPart(now, q2.id, { hl }, '구멍 고치기');
+    formKey = ''; quickKey = ''; refreshPanes(); renderQuick(); render();
+    if (!D().holeRings({ ...q2, hl })[c.i].ok) holeWarn();
+    return h;
+  }
+  /** 구멍 자리 숫자를 눌러 고침 (그림의 청록 치수 글자) */
+  async function holePosEdit(t) {
+    const el = cur(), q = el && userParts(el).find((x) => x.id === t.id);
+    if (!q || !Array.isArray(q.hl) || t.i >= q.hl.length) return;
+    const key = t.kind === 'hu' ? 'u' : 'v', en = holeEnds(t.view || FACE_VIEW[q.ax] || 'front')[key === 'u' ? 0 : 1];
+    hsel = { id: q.id, i: t.i }; vsel = null; quickKey = ''; renderQuick(); render();
+    const v = await askNumber(`구멍 ${t.i + 1} — ${en} 끝에서 가운데까지`, q.hl[t.i][key], '구멍 크기는 그대로 두고 옮깁니다. 1200-36 처럼 셈도 됩니다.');
+    const now = cur(), q2 = now && userParts(now).find((x) => x.id === q.id);
+    if (v == null || !q2 || !Array.isArray(q2.hl) || t.i >= q2.hl.length) return;
+    const hl = q2.hl.map((x, k) => (k === t.i ? { ...x, [key]: r1(v) } : x));
+    setPart(now, q2.id, { hl }, '구멍 옮기기');
+    formKey = ''; quickKey = ''; refreshPanes(); renderQuick(); render();
+    if (!D().holeRings({ ...q2, hl })[t.i].ok) holeWarn();
+  }
+  /** 고른 구멍 옆에 같은 구멍 하나 더 (오른쪽 → 왼쪽 → 위 → 아래 …에서 뚫리는 첫 자리) */
+  function holeDup() {
+    const c = curHole();
+    if (!c) return null;
+    const { el, q, i } = c, h = q.hl[i];
+    if (q.hl.length >= 20) { App.ui.toast('구멍은 판 하나에 20개까지입니다.'); return null; }
+    const g = (h.k === 'r' ? Math.max(h.w, h.h) : h.w) + 20;
+    let to = null;
+    for (const [du, dv] of [[g, 0], [-g, 0], [0, g], [0, -g], [g, g], [-g, g], [g, -g], [-g, -g]]) {
+      const t = { ...h, u: r1(h.u + du), v: r1(h.v + dv) }, R = D().holeRings({ ...q, hl: [...q.hl, t] });
+      if (R[R.length - 1].ok) { to = t; break; }
+    }
+    if (!to) { App.ui.toast('옆에 같은 구멍을 넣을 자리가 없습니다 — 판을 키우거나 구멍을 옮긴 뒤 하세요.'); return null; }
+    setPart(el, q.id, { hl: [...q.hl, to] }, '구멍 복제');
+    hsel = { id: q.id, i: q.hl.length }; formKey = ''; quickKey = ''; refreshPanes(); renderQuick(); render();
+    return to;
+  }
+  /** 고른 구멍 지우기 — 마지막 구멍을 지운 네모 판은 다시 네모 판으로 (자르기·꺾기·문짝이 되게) */
+  function holeDelete(i0) {
+    const c = curHole(), el = cur(), q = curPart(), i = Number.isInteger(i0) ? i0 : c ? c.i : -1;
+    if (!el || !q || !Array.isArray(q.hl) || i < 0 || i >= q.hl.length) return null;
+    const hl = q.hl.filter((_, k) => k !== i), back = !hl.length && D().rectPoly(q);
+    setPart(el, q.id, back ? { s: 'box', pts: undefined, pg: undefined, ax: undefined, rv: undefined, bw: undefined, hl: undefined } : { hl: hl.length ? hl : undefined }, '구멍 지우기');
+    hsel = null; formKey = ''; quickKey = ''; refreshPanes(); renderQuick(); render();
+    return true;
+  }
   /** 테이퍼: 막대 한쪽 끝을 가늘게 (가늘어지는 다리). 곧은 각재(상자)는 비스듬한 막대(끝 점 둘)로 바뀜 — 세운 다리는 바닥 쪽이 가늘어짐 */
   async function taperPart() {
     const el = cur(), q = curPart();
@@ -3429,6 +3673,9 @@
       case 'ds-part-bend': return bendPart();
       case 'ds-part-round': return roundPart();
       case 'ds-part-shape': return shapePart();
+      case 'ds-part-hole': return holeAdd();
+      case 'ds-hole-edit': { const q = curPart(), i = btn ? +btn.dataset.i : -1; if (!q || !Array.isArray(q.hl) || !(i >= 0 && i < q.hl.length)) return null; hsel = { id: q.id, i }; vsel = null; quickKey = ''; renderQuick(); render(); return holeEdit(); }
+      case 'ds-hole-del': return holeDelete(btn ? +btn.dataset.i : -1);
       case 'ds-part-tilt': return tiltPart();
       case 'ds-part-flat': { const el = cur(), q = curPart(); if (!el || !q) return null; setPart(el, q.id, { ra: undefined, rd: undefined, rm: undefined }, '곧게 되돌리기'); formKey = ''; quickKey = ''; refreshPanes(); renderQuick(); render(); return true; }
       case 'ds-part-taper': return taperPart();
@@ -3543,6 +3790,16 @@
       if (Number.isNaN(v)) { formKey = ''; refreshPanes(); return; }
       if (k === 'rd') { const rd = ((((v + 180) % 360) + 360) % 360) - 180; setPart(el, sel, Math.abs(rd) > 0.05 ? { rd: Math.round(rd * 10) / 10 } : { ra: undefined, rd: undefined }, '기울기 바꾸기'); formKey = ''; quickKey = ''; refreshPanes(); renderQuick(); return; }
       if (k === 'tp100') { const pc = Math.max(20, Math.min(100, v)); setPart(el, sel, { tp: pc >= 99.5 ? undefined : Math.round(pc) / 100 }, '막대 끝 굵기'); formKey = ''; refreshPanes(); return; }
+      const hm = /^h([uv])(\d+)$/.exec(k);
+      if (hm && q.s === 'poly' && Array.isArray(q.hl)) { // 구멍 표의 자리 (3.17)
+        const i = +hm[2];
+        if (i >= q.hl.length) return;
+        const hl = q.hl.map((x, j) => (j === i ? { ...x, [hm[1]]: r1(v) } : x));
+        setPart(el, sel, { hl }, '구멍 옮기기');
+        if (!D().holeRings({ ...q, hl })[i].ok) holeWarn();
+        formKey = ''; quickKey = ''; refreshPanes(); renderQuick(); render();
+        return;
+      }
       const vm = /^v([uvrl])(\d+)$/.exec(k);
       if (vm && q.s === 'poly') { // 꼭짓점 치수 표: 그 꼭짓점의 자리(왼쪽 아래 기준)·둥글게 R·다음 변 길이
         const i = +vm[2], P = absPts(q), n = P.length;
@@ -3572,13 +3829,14 @@
       if (q.s === 'poly' && ['w', 'd', 'h'].includes(k)) { // 다각형: 윤곽이 놓인 면의 치수를 바꾸면 윤곽이 그 비율로, 미는 쪽 치수는 두께
         const [ku, kv, ka] = D().planeOf(q), i = SIZE.indexOf(k), nv = Math.max(1, v);
         if (i === ka) setPart(el, sel, { [k]: nv });
-        else if (!D().curvy(q)) { const fct = nv / Math.max(1, q[k]); setPart(el, sel, { [k]: nv, pts: q.pts.map(([u, w2]) => (i === ku ? [r1(u * fct), w2] : [u, r1(w2 * fct)])) }); }
+        else if (!D().curvy(q)) { const fct = nv / Math.max(1, q[k]); setPart(el, sel, { [k]: nv, pts: q.pts.map(([u, w2]) => (i === ku ? [r1(u * fct), w2] : [u, r1(w2 * fct)])), ...(Array.isArray(q.hl) ? { hl: q.hl.map((h) => (i === ku ? { ...h, u: r1(h.u * fct) } : { ...h, v: r1(h.v * fct) })) } : {}) }); } // 구멍: 가운데만 그 비율로 (크기는 그대로)
         else { // 둥근 모서리·휜 변이 있으면: 조절점을 그 비율로 늘이고(휜 깊이는 변 방향에 맞춰) 둘러싼 네모를 다시.
           // 둥근 반지름은 그대로라 윤곽이 꼭 그 비율로 늘지는 않음 → 적은 치수와 맞을 때까지 비율을 몇 번 고쳐 셈 (3.15: 적은 값과 실제 크기가 어긋나던 것)
-          const lo = [q.x, q.y, q.z], P0 = absPts(q), at = (fct) => {
+          const lo = [q.x, q.y, q.z], P0 = absPts(q), HA = D().holesAbs(q), at = (fct) => {
             const abs = P0.map(([u, w2]) => (i === ku ? [lo[ku] + (u - lo[ku]) * fct, w2] : [u, lo[kv] + (w2 - lo[kv]) * fct]));
             const bw = Array.isArray(q.bw) ? q.bw.map((b2, j) => { const A = abs[j], B = abs[(j + 1) % abs.length], L = Math.hypot(B[0] - A[0], B[1] - A[1]) || 1, nk = i === ku ? -(B[1] - A[1]) / L : (B[0] - A[0]) / L; return r1(b2 * (1 + (fct - 1) * nk * nk)); }) : undefined;
-            return refit(q, abs, { bw });
+            const hla = HA && HA.map((h) => (i === ku ? { ...h, u: lo[ku] + (h.u - lo[ku]) * fct } : { ...h, v: lo[kv] + (h.v - lo[kv]) * fct })); // 구멍 가운데도 그 비율로
+            return refit(q, abs, { bw, ...(hla ? { hla } : {}) });
           };
           let f0 = nv / Math.max(1, q[k]), r0 = at(f0);
           for (let it = 0; it < 6 && Math.abs(r0[k] - nv) > 0.25; it++) { const f1 = f0 * (nv / Math.max(1, r0[k])); if (!Number.isFinite(f1) || f1 <= 0) break; f0 = f1; r0 = at(f0); }
@@ -3750,6 +4008,8 @@
     stretchEdge, setEdgeLen: (i, L1, side) => setEdgeLen(cur(), sel, i, L1, side || 'b'), polyTaps: () => polyTaps.map((t) => ({ ...t, r: { ...t.r } })),
     /** 치수로 찍기 (3.16): 앞 점에서 (오른쪽, 위) mm · 줄이 펴져 있는지 · PC 숫자 글쇠 */
     penStep, penNum: () => penNumOpen, penKey, segLabelSpots,
+    /** 구멍 (3.17): 넣기(창) · 고친 것(창) · 복제 · 지우기 · 고른 구멍 { id, i } · 고르기 */
+    hole: { add: holeAdd, edit: holeEdit, dup: holeDup, del: holeDelete, sel: () => (hsel ? { ...hsel } : null), pick(i) { const q = curPart(); hsel = q && Array.isArray(q.hl) && i >= 0 && i < q.hl.length ? { id: q.id, i } : null; vsel = null; quickKey = ''; renderQuick(); render(); return !!hsel; }, name: (h) => holeName(h) },
     /** 설계 종류의 화면(design-art-ui.js)이 쓰는 도구 */
     x: {
       patch, askNumber, calc, fmt, esc, numField, segHtml, segOn, segVal, autoFitted, refitSoon,

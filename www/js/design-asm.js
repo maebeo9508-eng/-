@@ -95,12 +95,13 @@
     const mix = (hex, t) => { const v = parseInt(String(hex).replace('#', ''), 16) || 0, f = (c) => Math.round(t >= 0 ? c + (255 - c) * t : c * (1 + t)); return `rgb(${f((v >> 16) & 255)},${f((v >> 8) & 255)},${f(v & 255)})`; };
     ctx.save();
     ctx.lineJoin = 'round'; ctx.setLineDash([]);
-    DD().isoFaces(A.L).forEach(({ q, poly, shade, soft, outline }) => {
+    DD().isoFaces(A.L).forEach(({ q, poly, shade, soft, outline, holes }) => {
       const base = q.c || (D.mat(q.m) || {}).color || '#cccccc', led = q.role === 'led', lite = q.role === 'lite';
       ctx.beginPath(); poly.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); ctx.closePath();
+      if (holes) holes.forEach((R) => { R.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); ctx.closePath(); }); // 구멍 (3.17)
       if (outline) { ctx.lineWidth = 1.1 * px; ctx.strokeStyle = INK; ctx.stroke(); return; }
       ctx.fillStyle = lite ? '#fab005' : led ? mix('#27313d', shade * 0.5) : mix(base, 0.35 + shade);
-      ctx.fill();
+      if (holes) ctx.fill('evenodd'); else ctx.fill();
       ctx.lineWidth = (soft ? 0.7 : 1) * px; ctx.strokeStyle = soft ? ctx.fillStyle : lite ? '#e67700' : INK; ctx.stroke();
     });
     // 풍선 (부품 기호): 화면에서 너무 작아지지 않게 9픽셀은 지킴
