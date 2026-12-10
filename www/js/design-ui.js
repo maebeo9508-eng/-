@@ -179,6 +179,66 @@
   }
   /** 고른 것 전부 (하나만 골랐으면 그것) */
   const pickedIds = (el = cur()) => { const p = picks(el); return p.length ? p : sel ? [sel] : []; };
+  /* ── 묶음 (3.19): 같은 gp를 가진 직접 넣은 부재들은 한 덩어리 — 누르면 통째로 골라지고 끌면 함께 옮겨짐.
+     같은 묶음을 한 번 더 누르면 그 부재 하나만 (묶음 안으로 들어감). 함께 고르기·상자로 고르기·맞추기도 묶음 단위 ── */
+  const gpOf = (el, id) => { const q = el ? userParts(el).find((x) => x.id === id) : null; return q && typeof q.gp === 'string' && q.gp ? q.gp : null; };
+  const membersOf = (el, gp) => (gp ? userParts(el).filter((x) => x.gp === gp).map((x) => x.id) : []);
+  /** 이 부재가 든 덩어리: 묶음(둘 이상)이면 그 부재들 전부, 아니면 그것 하나 */
+  const unitOf = (el, id) => { const m = membersOf(el, gpOf(el, id)); return m.length > 1 ? m : [id]; };
+  /** 고른 것이 꼭 묶음 하나(그 전부)면 그 gp, 아니면 null */
+  function pickGroup(el, ids) {
+    if (!el || ids.length < 2) return null;
+    const g = gpOf(el, ids[0]);
+    return g && ids.every((id) => gpOf(el, id) === g) && membersOf(el, g).length === ids.length ? g : null;
+  }
+  /** 고른 것을 덩어리로 (맞추기·같은 간격): 같은 묶음끼리 한 덩어리. 덩어리가 하나뿐이면(묶음 하나만 골랐으면) 그 안의 부재 하나씩 */
+  function unitsOf(el, ids) {
+    const by = new Map();
+    ids.forEach((id) => { const g = gpOf(el, id), k = g && ids.some((x) => x !== id && gpOf(el, x) === g) ? `g:${g}` : `p:${id}`; if (!by.has(k)) by.set(k, []); by.get(k).push(id); });
+    const out = [...by.values()];
+    return out.length > 1 ? out : ids.map((id) => [id]);
+  }
+  /** id를 맨 끝으로 (setPicks는 마지막 것을 고른 부재 sel로 삼음) */
+  const lastAs = (ids, id) => [...ids.filter((x) => x !== id), id];
+  const noGp = (q) => { const o = { ...q }; delete o.gp; return o; };
+  /** 부재가 하나만 남은 묶음은 없앰 (지우기·빼기 뒤) */
+  function normGroups(parts) {
+    const n = new Map();
+    parts.forEach((q) => { if (q.gp) n.set(q.gp, (n.get(q.gp) || 0) + 1); });
+    return parts.some((q) => q.gp && n.get(q.gp) < 2) ? parts.map((q) => (q.gp && n.get(q.gp) < 2 ? noGp(q) : q)) : parts;
+  }
+  const newGp = () => `g${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  /** 복제한 부재들: 묶음마다 새 묶음 id (원래 묶음과 따로) */
+  function regroup(list) {
+    const map = new Map();
+    return list.map((q) => { if (!q.gp) return q; if (!map.has(q.gp)) map.set(q.gp, newGp()); return { ...q, gp: map.get(q.gp) }; });
+  }
+  let groupTipShown = false, drillTipShown = false;
+  /** 그냥 누름 (2D·3D 공통): 묶인 부재면 묶음 전체를 — 이미 그 묶음 안의 부재 하나를 골라 들어가 있으면 그 부재만 */
+  function tapPart(id) {
+    const el = cur();
+    if (!el || id == null) return selectOne(null);
+    const u = unitOf(el, id), inside = !!sel && !picks(el).length && u.includes(sel);
+    if (u.length > 1 && !inside) { setPicks(lastAs(u, id)); groupTip(); return id; }
+    return selectOne(id);
+  }
+  /** 부재 하나만 고름 (함께 고른 것은 풂) */
+  function selectOne(id) { pick = []; sel = id; formKey = ''; quickKey = ''; refreshPanes(); render(); return id; }
+  /** 함께 고른 것 가운데 하나를 그냥 누름: 그 부재가 든 묶음으로, 지금 고른 것이 바로 그 묶음이면 그 부재 하나만 */
+  function reducePick(id) {
+    const el = cur();
+    if (!el) return 0;
+    const u = unitOf(el, id), now = picks(el), same = u.length === now.length && u.every((x) => now.includes(x));
+    if (u.length > 1 && !same) { const n = setPicks(lastAs(u, id)); groupTip(); return n; }
+    const n = setPicks([id]);
+    if (u.length > 1 && !drillTipShown) { drillTipShown = true; App.ui.toast('묶음 안의 부재 하나를 골랐습니다 — 이것만 옮기고 고칩니다. 빈 곳을 누르면 풀립니다.'); }
+    return n;
+  }
+  function groupTip() {
+    if (groupTipShown) return;
+    groupTipShown = true;
+    App.ui.toast(App.pointerTouch ? '묶음을 골랐습니다 — 끌면 통째로 옮겨집니다. 한 번 더 누르면 그 부재 하나만 고릅니다.' : '묶음을 골랐습니다 — 끌면 통째로 옮겨집니다. 한 번 더 클릭하면 그 부재 하나만 고릅니다 (묶음 풀기 Ctrl+Shift+G).');
+  }
   /** 고른 것을 통째로 바꿈: 둘 이상이면 함께 고르기, 하나면 보통 고르기, 없으면 풂 (직접 넣은 부재만) */
   function setPicks(ids) {
     const el = cur(), has = new Set(el ? userParts(el).map((q) => q.id) : []), ok = [...new Set(ids)].filter((id) => has.has(id));
@@ -193,8 +253,8 @@
   function togglePick(id) {
     const el = cur();
     if (!el || !userParts(el).some((q) => q.id === id)) { App.ui.toast('값으로 만든 부재는 함께 고를 수 없습니다 — ‘부재로 풀기’ 한 뒤 고르세요.'); return 0; }
-    const now = pickedIds(el).filter((x) => userParts(el).some((q) => q.id === x));
-    return setPicks(now.includes(id) ? now.filter((x) => x !== id) : [...now, id]);
+    const now = pickedIds(el).filter((x) => userParts(el).some((q) => q.id === x)), u = unitOf(el, id); // 묶음이면 통째로 (3.19)
+    return setPicks(now.includes(id) ? now.filter((x) => !u.includes(x)) : lastAs([...now.filter((x) => !u.includes(x)), ...u], id));
   }
   /** 직접 넣은 부재를 모두 고름 (Ctrl+A) */
   function pickAll() {
@@ -241,6 +301,126 @@
     if (odd) App.ui.toast(`${odd}개는 모양은 그대로 두고 자리만 뒤집었습니다 (두 방향으로 돌린 것).`);
     return true;
   }
+  /** 묶기 (3.19): 함께 고른 것을 한 묶음으로 — 이미 묶인 것도 새 묶음에 합침 (일부만 골랐으면 고른 것만 옮겨 옴) */
+  function groupPicked() {
+    const el = cur(), ids = el ? picks(el) : [];
+    if (ids.length < 2) { App.ui.toast('묶을 부재를 둘 이상 함께 고르세요.'); return null; }
+    if (pickGroup(el, ids)) { App.ui.toast('이미 한 묶음입니다.'); return null; }
+    const gp = newGp(), set = new Set(ids);
+    patch(el, `부재 ${ids.length}개 묶기`, { parts: normGroups(userParts(el).map((q) => (set.has(q.id) ? { ...q, gp } : q))) }, true);
+    formKey = ''; quickKey = ''; refreshPanes(); render();
+    App.ui.toast(App.pointerTouch ? `${ids.length}개를 한 묶음으로 묶었습니다 — 이제 하나만 눌러도 묶음 전체가 골라지고, 한 번 더 누르면 그 부재 하나만.` : `${ids.length}개를 한 묶음으로 묶었습니다 — 하나만 클릭해도 묶음 전체가, 한 번 더 클릭하면 그 부재 하나만 골라집니다.`);
+    return gp;
+  }
+  /** 묶음 풀기 (3.19): 고른 것에 든 묶음을 모두 풂 (부재들은 함께 고른 채로) */
+  function ungroupPicked() {
+    const el = cur(), ids = el ? pickedIds(el) : [];
+    const gps = new Set(ids.map((id) => gpOf(el, id)).filter(Boolean));
+    if (!gps.size) { App.ui.toast('묶인 부재가 없습니다.'); return null; }
+    patch(el, '묶음 풀기', { parts: userParts(el).map((q) => (q.gp && gps.has(q.gp) ? noGp(q) : q)) }, true);
+    formKey = ''; quickKey = ''; refreshPanes(); render();
+    App.ui.toast('묶음을 풀었습니다 — 이제 부재를 하나씩 고릅니다.');
+    return gps.size;
+  }
+  /** 고른 부재 하나를 그 묶음에서 뺌 (3.19) — 하나만 남는 묶음은 없어짐 */
+  function leaveGroup() {
+    const el = cur();
+    if (!el || !sel || !gpOf(el, sel)) return null;
+    patch(el, '묶음에서 빼기', { parts: normGroups(userParts(el).map((q) => (q.id === sel ? noGp(q) : q))) }, true);
+    formKey = ''; quickKey = ''; refreshPanes(); render();
+    return true;
+  }
+  /* ── 맞추기 · 같은 간격 (3.19): 함께 고른 것을 지금 그림의 가로(h)·세로(v)·깊이(d)로. 묶음은 한 덩어리로 움직임 ── */
+  const SIDE_W = [['왼쪽', '오른쪽'], ['앞', '뒤'], ['아래', '위']]; // 축마다 [작은 쪽, 큰 쪽]
+  /** 그림의 방향 → 설계 축 k와 화면 쪽 부호 (가로: 오른쪽이 +, 세로: 위가 +, 깊이: 보는 사람 쪽이 +) */
+  const dirAxis = (dir, A = axesOf(viewNow())) => (dir === 'h' ? { k: A.ha, sg: A.hs || 1 } : dir === 'v' ? { k: A.va, sg: A.vs || 1 } : { k: A.ta, sg: A.toward || 1 });
+  /** 맞출 쪽 이름: s는 화면 쪽 (−1 왼쪽·아래·먼 쪽, 0 가운데, 1 오른쪽·위·보는 쪽) */
+  const sideName = (dir, s, A) => { if (!s) return '가운데'; const { k, sg } = dirAxis(dir, A); return SIDE_W[k][s * sg > 0 ? 1 : 0]; };
+  /** 덩어리들을 축 k에서 얼마씩 옮길지(Map id → mm)로 한 번에 */
+  function shiftUnits(el, k, moves, label) {
+    const sh = new Map();
+    moves.forEach(([ids, d]) => { if (Math.abs(d) > 0.05) ids.forEach((id) => sh.set(id, r1(d))); });
+    if (!sh.size) return 0;
+    patch(el, label, { parts: userParts(el).map((q) => { if (!sh.has(q.id)) return q; const v = [0, 0, 0]; v[k] = sh.get(q.id); return { ...q, ...moved(q, v) }; }) }, true);
+    formKey = ''; quickKey = ''; refreshPanes(); render();
+    return sh.size;
+  }
+  /** 맞추기: 덩어리마다 끝(또는 가운데)을 고른 것 전체의 그 끝(가운데)에 */
+  function alignPicked(dir, s) {
+    const el = cur(), ids = el ? picks(el) : [];
+    if (!ids.length) { App.ui.toast('맞출 부재를 둘 이상 함께 고르세요.'); return null; }
+    const A = axesOf(viewNow()), { k, sg } = dirAxis(dir, A), side = s * sg;
+    const us = unitsOf(el, ids).map((u) => ({ ids: u, sp: spanOfIds(el, u) })).filter((u) => u.sp);
+    if (us.length < 2) return null;
+    const lo = Math.min(...us.map((u) => u.sp.lo[k])), hi = Math.max(...us.map((u) => u.sp.hi[k])), mid = (lo + hi) / 2;
+    const name = sideName(dir, s, A);
+    const n = shiftUnits(el, k, us.map((u) => [u.ids, side < 0 ? lo - u.sp.lo[k] : side > 0 ? hi - u.sp.hi[k] : mid - (u.sp.lo[k] + u.sp.hi[k]) / 2]), `${name} 맞추기`);
+    App.ui.toast(n ? `${name}${s ? ' 끝을' : '를'} 맞췄습니다.` : '이미 맞춰져 있습니다.');
+    return n;
+  }
+  /** 같은 간격: 덩어리 사이 틈을 같게 — gap이 없으면 양 끝은 그대로 두고 고르게(셋 이상), 숫자면 첫째(왼쪽·아래·먼 쪽)부터 그 틈으로 */
+  function spreadPicked(dir, gap = null) {
+    const el = cur(), ids = el ? picks(el) : [];
+    if (!ids.length) { App.ui.toast('벌릴 부재를 함께 고르세요.'); return null; }
+    const A = axesOf(viewNow()), { k, sg } = dirAxis(dir, A), fixed = gap != null && Number.isFinite(gap);
+    const us = unitsOf(el, ids).map((u) => ({ ids: u, sp: spanOfIds(el, u) })).filter((u) => u.sp);
+    if (us.length < (fixed ? 2 : 3)) { App.ui.toast(fixed ? '둘 이상 함께 고르세요 (묶음은 하나로 셉니다).' : '같은 간격은 셋 이상 골라야 합니다 (묶음은 하나로 셉니다) — 둘이면 틈을 숫자로 넣으세요.'); return null; }
+    const c = (u) => (u.sp.lo[k] + u.sp.hi[k]) / 2, size = (u) => u.sp.hi[k] - u.sp.lo[k];
+    us.sort((a, b) => (c(a) - c(b)) * sg); // 화면의 왼쪽·아래·먼 쪽부터
+    let g = gap;
+    if (!fixed) {
+      const span = sg > 0 ? us[us.length - 1].sp.hi[k] - us[0].sp.lo[k] : us[0].sp.hi[k] - us[us.length - 1].sp.lo[k];
+      g = (span - us.reduce((t, u) => t + size(u), 0)) / (us.length - 1);
+      if (g < -0.05) { App.ui.toast('서로 겹쳐 있어 고르게 벌릴 수 없습니다 — 틈을 숫자로 넣어 주세요.'); return null; }
+    }
+    // 첫째의 화면 쪽 끝부터 차례로 쌓음 (sg가 −면 큰 쪽에서 작은 쪽으로)
+    let at = sg > 0 ? us[0].sp.lo[k] : us[0].sp.hi[k];
+    const moves = us.map((u) => { const d = sg > 0 ? at - u.sp.lo[k] : at - u.sp.hi[k]; at += sg * (size(u) + g); return [u.ids, d]; });
+    const n = shiftUnits(el, k, moves, fixed ? `간격 ${fmt(r1(g))}으로` : '같은 간격');
+    App.ui.toast(n ? `틈을 ${fmt(r1(g))}mm로 같게 했습니다.` : `이미 틈이 ${fmt(r1(g))}mm로 같습니다.`);
+    return n;
+  }
+  /** 맞추기 창 (3.19): 끝·가운데 맞추기 · 같은 간격(고르게, 또는 틈을 숫자로) · 좌우/위아래 뒤집기 — 누르면 바로 하고 닫힘 */
+  async function alignDialog() {
+    const el = cur(), ids = el ? picks(el) : [];
+    if (!ids.length) { App.ui.toast('맞출 부재를 둘 이상 함께 고르세요.'); return null; }
+    const v = viewNow(), A = axesOf(v), us = unitsOf(el, ids), nu = us.length, grp = pickGroup(el, ids);
+    // 같은 간격의 기본 방향 (Enter): 덩어리들이 더 넓게 퍼진 쪽
+    const spread = (dir) => { const { k } = dirAxis(dir, A), cs = us.map((u) => { const sp = spanOfIds(el, u); return sp ? (sp.lo[k] + sp.hi[k]) / 2 : 0; }); return Math.max(...cs) - Math.min(...cs); };
+    const defSp = spread('v') > spread('h') ? 'v' : 'h';
+    const vname = { front: '정면도', top: '평면도', side: '측면도', iso: '지금 보는 방향', all: '정면도' }[v] || '정면도';
+    const row = (dir, title, sides) => `<div class="ds-al-row"><span class="ds-al-t">${title}</span>${sides.map((s) => `<button type="button" class="btn" data-al="${dir}" data-s="${s}">${esc(sideName(dir, s, A))}</button>`).join('')}</div>`;
+    let op = null;
+    const r = await App.ui.dialog({
+      title: `맞추기 — ${grp ? '묶음' : '부재'} ${ids.length}개`,
+      html: `<div class="ds-align" data-keys="local">
+          <div class="field-group-label">끝 맞추기 <small>${esc(vname)} 기준${grp ? ' · 묶음 안의 부재끼리' : nu < ids.length ? ' · 묶음은 한 덩어리로' : ''}</small></div>
+          ${row('h', '가로 ↔', [-1, 0, 1])}${row('v', '세로 ↕', [1, 0, -1])}${row('d', '깊이', [1, 0, -1])}
+          <div class="field-group-label">같은 간격 <small>사이 틈을 같게</small></div>
+          <div class="ds-al-row ds-al-gap"><div class="field-box"><input id="dsAlGap" type="text" inputmode="decimal" placeholder="고르게" autocomplete="off" aria-label="틈 (mm) — 비우면 양 끝은 그대로 두고 고르게"><span class="field-unit">mm</span></div>
+            <button type="button" class="btn${defSp === 'h' ? ' btn-primary' : ''}" data-sp="h">가로로 ↔</button><button type="button" class="btn${defSp === 'v' ? ' btn-primary' : ''}" data-sp="v">세로로 ↕</button></div>
+          <p class="props-meta">틈을 비우면 양 끝 것은 그대로 두고 사이를 고르게 (셋 이상), 숫자를 넣으면 ${esc(sideName('h', -1, A))}·${esc(sideName('v', -1, A))} 것부터 그 틈으로 붙여 놓습니다.</p>
+          <div class="field-group-label">뒤집기 <small>둘레의 가운데를 거울로</small></div>
+          <div class="btn-row ds-flip"><button type="button" class="btn" data-fl="h">좌우 뒤집기</button><button type="button" class="btn" data-fl="v">위아래 뒤집기</button></div>
+        </div>`,
+      actions: [{ id: 'close', label: '닫기' }],
+      onOpen(body) {
+        const done = (o) => { op = o; document.querySelector('#dialogFoot [data-id="close"]').click(); };
+        body.addEventListener('click', (e) => {
+          const b = e.target.closest('[data-al],[data-sp],[data-fl]');
+          if (!b) return;
+          if (b.dataset.al) done({ t: 'al', dir: b.dataset.al, s: Number(b.dataset.s) });
+          else if (b.dataset.sp) { const raw = body.querySelector('#dsAlGap').value.trim(), g = raw ? calc(raw) : null; if (raw && !(g >= 0)) { App.ui.toast('틈은 0 이상의 숫자로 넣어 주세요.'); return; } done({ t: 'sp', dir: b.dataset.sp, gap: g }); }
+          else done({ t: 'fl', dir: b.dataset.fl });
+        });
+        body.querySelector('#dsAlGap').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); body.querySelector(`[data-sp="${defSp}"]`).click(); } });
+      },
+    });
+    if (!r || !op) return null;
+    if (op.t === 'al') return alignPicked(op.dir, op.s);
+    if (op.t === 'sp') return spreadPicked(op.dir, op.gap);
+    return flipPicked(op.dir);
+  }
   /** 자재 바꾸기: 그 부재에 맞춘 고칠 값 (판 ↔ 막대면 단면·두께도 새 자재에 맞춤). 못 바꾸면 null */
   function matPatch(q, mId) {
     const isBar = !!D().BARS.find((b) => b.id === mId);
@@ -260,7 +440,7 @@
     const many = el ? picks(el) : [];
     if (many.length) { // 함께 고른 것 (3.18): 한 번에 지움
       const set = new Set(many);
-      patch(el, `부재 ${many.length}개 지우기`, { parts: userParts(el).filter((x) => !set.has(x.id)) }, true);
+      patch(el, `부재 ${many.length}개 지우기`, { parts: normGroups(userParts(el).filter((x) => !set.has(x.id))) }, true);
       pick = []; sel = null; pickMode = false; formKey = ''; quickKey = '';
       refreshPanes();
       return true;
@@ -269,7 +449,7 @@
     if (hsel && hsel.id === sel) return holeDelete(); // 고른 구멍이 있으면 그 구멍부터 (Del 글쇠)
     const q = userParts(el).find((x) => x.id === sel);
     if (!q) { App.ui.toast('값으로 만든 부재는 지울 수 없습니다. 위 값(선반·문짝 수 등)을 바꾸거나 ‘부재로 풀기’ 한 뒤 지우세요.'); return false; }
-    patch(el, '부재 지우기', { parts: userParts(el).filter((x) => x.id !== sel) }, true);
+    patch(el, '부재 지우기', { parts: normGroups(userParts(el).filter((x) => x.id !== sel)) }, true);
     sel = null; formKey = '';
     refreshPanes();
     return true;
@@ -551,14 +731,15 @@
   function groupHtml(el, ids) {
     const set = new Set(ids), qs = D().build(el).parts.filter((q) => set.has(q.id)), box = pickBox(el, ids);
     if (!box) return '';
+    const grp = pickGroup(el, ids), anyGp = ids.some((id) => gpOf(el, id));
     const head = `<div class="ds-ph">
         <button type="button" class="btn ds-back" data-act="ds-part-back" title="고르기 풀고 설계 전체 값으로 (Esc)"><span class="ds-back-i" aria-hidden="true">‹</span>설계 전체</button>
-        <div class="ds-ph-t"><span class="ds-ph-k">함께 고른 부재</span><b>부재 ${qs.length}개</b><small>${esc(`둘레 ${fmt(box.w)} × ${fmt(box.d)} × ${fmt(box.h)} mm`)}</small></div>
+        <div class="ds-ph-t"><span class="ds-ph-k">${grp ? '묶음' : '함께 고른 부재'}</span><b>${grp ? '묶음' : '부재'} ${qs.length}개</b><small>${esc(`둘레 ${fmt(box.w)} × ${fmt(box.d)} × ${fmt(box.h)} mm`)}</small></div>
       </div>`;
     const sizeOf = (q) => (q.s === 'bar' ? `길이 ${fmt(D().lenOf(q))}` : `${fmt(q.w)} × ${fmt(q.d)} × ${fmt(q.h)}`);
     const list = `<div class="ds-pick-list">${qs.map((q) => `<div class="ds-pick-row">
         <button type="button" class="btn ds-pick-one" data-act="ds-pick-one" data-id="${esc(q.id)}" title="이 부재 하나만 골라 편집"><b>${esc(q.n || '부재')}</b><small>${esc(sizeOf(q))}${(D().mat(q.m) || {}).name ? ` · ${esc(D().mat(q.m).name)}` : ''}</small></button>
-        <button type="button" class="btn btn-sm ds-pick-out" data-act="ds-pick-out" data-id="${esc(q.id)}" aria-label="${esc(q.n || '부재')} 빼기" title="함께 고른 것에서 빼기">빼기</button></div>`).join('')}</div>`;
+        ${grp ? '' : unitOf(el, q.id).length > 1 ? `<button type="button" class="btn btn-sm ds-pick-out" data-act="ds-pick-out" data-id="${esc(q.id)}" aria-label="${esc(q.n || '부재')}가 든 묶음 빼기" title="이 부재가 든 묶음을 함께 고른 것에서 빼기">묶음 빼기</button>` : `<button type="button" class="btn btn-sm ds-pick-out" data-act="ds-pick-out" data-id="${esc(q.id)}" aria-label="${esc(q.n || '부재')} 빼기" title="함께 고른 것에서 빼기">빼기</button>`}</div>`).join('')}</div>`;
     const isBarM = (m) => !!D().BARS.find((b) => b.id === m);
     const panels = qs.filter((q) => q.role === 'panel' && q.s !== 'bar' && !isBarM(q.m)), bars = qs.filter((q) => q.role === 'bar');
     const same = (arr, f) => (arr.length && arr.every((q) => f(q) === f(arr[0])) ? f(arr[0]) : '');
@@ -582,7 +763,7 @@
       ${secHtml('m-list', '고른 부재', `${qs.length}개 · ${qs.slice(0, 3).map((q) => q.n || '부재').join(', ')}${qs.length > 3 ? '…' : ''}`, list, true)}
       ${secHtml('m-mat', '자재·마감 색', matSum || '바꿀 것 없음', mats)}
       ${secHtml('m-pos', '자리 · 옮기기', `X ${fmt(box.x)} · Y ${fmt(box.y)} · Z ${fmt(box.z)}`, pos, true)}
-      <div class="ds-part-foot ds-pick-foot"><button type="button" class="btn" data-act="ds-pick-dup" title="한 벌 더 (Ctrl+D)">함께 복제</button><button type="button" class="btn" data-act="ds-pick-flip" data-k="h" title="지금 보는 그림에서 좌우로">좌우 뒤집기</button><button type="button" class="btn" data-act="ds-pick-flip" data-k="v" title="지금 보는 그림에서 위아래로">위아래 뒤집기</button><button type="button" class="btn btn-danger" data-act="ds-part-del" title="함께 고른 것을 모두 지우기 (Del)">모두 지우기</button></div>`;
+      <div class="ds-part-foot ds-pick-foot"><button type="button" class="btn" data-act="ds-pick-align" title="끝·가운데 맞추기 · 같은 간격 · 뒤집기">맞추기</button><button type="button" class="btn" data-act="ds-pick-group" title="${grp ? '묶음을 풀어 하나씩 고르게 (Ctrl+Shift+G)' : '한 묶음으로 — 하나만 눌러도 전체가 골라짐 (Ctrl+G)'}">${grp ? '묶음 풀기' : '묶기'}</button>${!grp && anyGp ? '<button type="button" class="btn" data-act="ds-pick-ungroup" title="고른 것에 든 묶음을 모두 풀기 (Ctrl+Shift+G)">묶음 풀기</button>' : ''}<button type="button" class="btn" data-act="ds-pick-dup" title="한 벌 더 (Ctrl+D)">함께 복제</button><button type="button" class="btn" data-act="ds-pick-flip" data-k="h" title="지금 보는 그림에서 좌우로">좌우 뒤집기</button><button type="button" class="btn" data-act="ds-pick-flip" data-k="v" title="지금 보는 그림에서 위아래로">위아래 뒤집기</button><button type="button" class="btn btn-danger" data-act="ds-part-del" title="함께 고른 것을 모두 지우기 (Del)">모두 지우기</button></div>`;
   }
   /** 함께 고른 것의 편집 칸 값 (3.18): 둘레 자리 x·y·z → 모두 옮김, 판 자재 m · 막대 자재 mb · 판 마감 색 fin → 해당하는 것 모두 */
   function pickField(el, t) {
@@ -676,7 +857,9 @@
     const canMove = panel && !curved && !tilt;
     const canHole = panel && q.s !== 'bar' && q.s !== 'arc' && !turned, HL = q.s === 'poly' && Array.isArray(q.hl) ? q.hl : [];
     const holeSec = canHole || HL.length ? holeTable(q, HL, canHole) : '';
-    return `${head}
+    const gu = unitOf(el, q.id); // 묶음 안의 부재 (3.19)
+    const gpNote = gu.length > 1 ? `<div class="ds-gp-note"><span class="ds-gp-t"><b>묶음 안</b> · 부재 ${gu.length}개 가운데 하나</span><button type="button" class="btn btn-sm" data-act="ds-gp-pick" title="묶음 전체를 고름">묶음 고르기</button><button type="button" class="btn btn-sm" data-act="ds-gp-out" title="이 부재만 묶음에서 빼기">묶음에서 빼기</button></div>` : '';
+    return `${head}${gpNote}
       ${secHtml('p-base', '이름·자재', joinSum([M.name, finName]), base)}
       ${secHtml('p-size', '크기', q.s === 'bar' ? `길이 ${fmt(D().lenOf(q))} mm` : partSize(q), size, true)}
       ${vtab ? secHtml('p-vtx', '꼭짓점 치수', `${q.pts.length}개 · 숫자로 고치기`, vtab) : ''}
@@ -768,7 +951,7 @@
   }
   function paintProps(pane) {
     const el = cur();
-    const key = el ? `${el.id}|${el.kind}|${sel || ''}|${picks(el).join(',')}|${App.ui.tool}|${userParts(el).length}|${listSig(el)}|${fieldsOf(el).map((f) => f.k).join(',')}` : 'none';
+    const key = el ? `${el.id}|${el.kind}|${sel || ''}|${picks(el).join(',')}|${App.ui.tool}|${userParts(el).length}|${listSig(el)}|${fieldsOf(el).map((f) => f.k).join(',')}|${userParts(el).filter((q) => q.gp).map((q) => `${q.id}:${q.gp}`).join(',')}` : 'none';
     const badge = document.getElementById('propsBadge');
     if (badge) { badge.hidden = true; App.ui.syncSheetButton(); }
     const partNow = !!(el && sel && el.kind !== 'model' && D().build(el).parts.some((x) => x.id === sel));
@@ -1384,11 +1567,14 @@
     const el = cur();
     if (!el) return 0;
     const L = DD().layout(el), vis = DD().visNow(el), x0 = Math.min(b.a.x, b.b.x), x1 = Math.max(b.a.x, b.b.x), y0 = Math.min(b.a.y, b.b.y), y1 = Math.max(b.a.y, b.b.y), e = 0.5;
-    const ids = D().build(el).parts.filter((q) => q.user && !q.halo && (!vis || vis(q))).filter((q) => {
+    const shown = D().build(el).parts.filter((q) => q.user && !q.halo && (!vis || vis(q)));
+    const inside = new Set(shown.filter((q) => {
       const sp = DD().partSpan(q, b.view), p0 = DD().paperOf(L, b.view, sp.lo[0], sp.lo[1]), p1 = DD().paperOf(L, b.view, sp.hi[0], sp.hi[1]);
       return Math.min(p0.x, p1.x) >= x0 - e && Math.max(p0.x, p1.x) <= x1 + e && Math.min(p0.y, p1.y) >= y0 - e && Math.max(p0.y, p1.y) <= y1 + e;
-    }).map((q) => q.id);
-    if (!ids.length) { App.ui.toast('상자 안에 통째로 든 부재가 없습니다 — 고를 부재를 다 감싸게 끄세요.'); return 0; }
+    }).map((q) => q.id));
+    // 묶음 (3.19): 보이는 부재가 모두 상자 안에 든 묶음만 통째로
+    const seen = new Set(shown.map((q) => q.id)), ids = [...new Set([...inside].filter((id) => unitOf(el, id).every((m) => inside.has(m) || !seen.has(m))).flatMap((id) => unitOf(el, id)))];
+    if (!ids.length) { App.ui.toast(inside.size ? '묶음은 통째로 감싸야 골라집니다 — 상자를 더 크게 끄세요.' : '상자 안에 통째로 든 부재가 없습니다 — 고를 부재를 다 감싸게 끄세요.'); return 0; }
     const now = pickedIds(el).filter((id) => userParts(el).some((q) => q.id === id));
     const n = setPicks([...now, ...ids.filter((id) => !now.includes(id))]);
     pickTip();
@@ -1406,7 +1592,8 @@
         if (!this.press || (this.drag && this.drag.started) || this.boxSel) return;
         this.lpDone = true; this.drag = null; this.stack = null; this.cellTap = null;
         pickMode = true;
-        setPicks(prev.includes(id) ? prev : [...prev, id]);
+        const u = unitOf(cur(), id); // 묶음이면 통째로 (3.19)
+        setPicks(u.every((x) => prev.includes(x)) ? prev : lastAs([...prev.filter((x) => !u.includes(x)), ...u], id));
         try { if (navigator.vibrate) navigator.vibrate(12); } catch (_) { /* 진동이 없는 기기 */ }
         pickTip();
       }, 480);
@@ -1501,6 +1688,17 @@
         const part = under || h.part;
         if (under && stack.length > 1) this.stack = stack;
         if (ev.touch && part.user) this.startLong(part.id, pickedIds(el).filter((x) => userParts(el).some((q) => q.id === x))); // 길게 누르면 함께 고르기 (3.18)
+        // 묶음 (3.19): 묶인 부재를 누르면 묶음 전체를 고르고, 끌면 통째로 옮김 — 이미 그 묶음 안의 부재 하나를 골라 들어가 있으면 그 부재만
+        const u = part.user ? unitOf(el, part.id) : [part.id];
+        if (u.length > 1 && !(sel && !many.length && u.includes(sel))) {
+          this.stack = null;
+          setPicks(lastAs(u, part.id));
+          groupTip();
+          const q0 = h.view !== 'iso' ? userParts(el).find((x) => x.id === part.id) : null;
+          if (q0) this.drag = { el, kind: 'move', id: q0.id, view: h.view, orig: JSON.parse(JSON.stringify(q0)), started: false, ...groupDrag(el, u) };
+          else this.pan = { x: ev.x, y: ev.y };
+          return;
+        }
         if (sel !== part.id) { sel = part.id; formKey = ''; refreshPanes(); render(); }
         const q = part.user && h.view !== 'iso' ? userParts(el).find((x) => x.id === part.id) : null;
         if (q) this.drag = { el, kind: 'move', id: q.id, view: h.view, orig: JSON.parse(JSON.stringify(q)), started: false };
@@ -1674,7 +1872,7 @@
       if (lpd) return; // 길게 눌러 이미 골랐음
       if (!press || dragged(ev, press)) { this.cellTap = null; return; }
       if (tg) { togglePick(tg.id); pickTip(); return; }
-      if (g && g.kind === 'move' && g.reduce) { setPicks([g.id]); return; } // 함께 고른 부재를 그냥 누름: 그 부재 하나만
+      if (g && g.kind === 'move' && g.reduce) { reducePick(g.id); return; } // 함께 고른 부재를 그냥 누름: 그 부재가 든 묶음으로, 바로 그 묶음이면 그 부재 하나만 (3.19)
       if (plab) { editPolyLabel(plab); return; }
       if (lab) { editDim(lab); return; }
       if (g && g.kind === 'arw') { const sh = [0, 0, 0]; sh[g.h.ax] = g.h.sg * step; const now = cur(), qq = now && userParts(now).find((x) => x.id === g.id); if (now && g.ids) { moveParts(now, g.ids, sh); keepSoon(true); return; } if (qq) { setPart(now, qq.id, moved(qq, sh), '부재 옮기기'); keepSoon(true); } return; } // 화살표를 누름: 한 칸 (함께 고른 것이면 모두)
@@ -1699,9 +1897,9 @@
       const el = cur(), stack = this.stack;
       this.stack = null;
       if (stack && sel) { // 이미 고른 부재를 다시 누름: 그 자리 뒤에 있는 부재로 (끝이면 맨 앞으로)
-        const i = stack.findIndex((x) => x.id === sel);
-        sel = stack[(i + 1) % stack.length].id; formKey = '';
-        refreshPanes(); render();
+        const i = stack.findIndex((x) => x.id === sel), nx = stack[(i + 1) % stack.length].id, u = unitOf(el, nx);
+        if (u.length > 1 && !u.includes(sel)) setPicks(lastAs(u, nx)); // 뒤의 부재가 다른 묶음이면 그 묶음 (3.19)
+        else { sel = nx; formKey = ''; refreshPanes(); render(); }
         if (!cycleTip) { cycleTip = true; App.ui.toast('같은 자리를 다시 누르면 뒤에 있는 부재가 골라집니다.'); }
         return;
       }
@@ -1728,7 +1926,11 @@
       if (pickMode) { pickMode = false; quickKey = ''; renderQuick(); render(); return true; }
       if (hsel && hsel.id === sel) { hsel = null; quickKey = ''; renderQuick(); render(); return true; } // 고른 구멍부터 풂
       if (vsel && vsel.id === sel) { vsel = null; quickKey = ''; renderQuick(); render(); return true; } // 고른 꼭짓점·변부터 풂
-      if (sel) { sel = null; formKey = ''; refreshPanes(); render(); return true; }
+      if (sel) { // 묶음 안의 부재 하나를 골라 들어가 있으면 먼저 그 묶음으로 (3.19)
+        const el = cur(), u = el ? unitOf(el, sel) : [];
+        if (u.length > 1) { setPicks(lastAs(u, sel)); return true; }
+        sel = null; formKey = ''; refreshPanes(); render(); return true;
+      }
       const xk = ext(cur());
       if (xk && xk.escape && xk.escape()) { quickKey = ''; renderQuick(); render(); return true; }
       return false;
@@ -2509,7 +2711,7 @@
     if (many.length) { // 함께 고른 것 (3.18): 둘레가 세로로 길면 옆에(50 띄워), 가로로 길면 위에(250 띄워) 한 벌 더 — 새 것들이 골라짐
       const box = pickBox(el, many), { ha, hs, va, vs } = axesOf(viewNow()), z = [box.w, box.d, box.h], w = z[ha], h = z[va], sh = [0, 0, 0];
       if (w <= h) sh[ha] = r1(w + 50) * (hs || 1); else sh[va] = r1(h + 250) * (vs || 1);
-      const set = new Set(many), made = userParts(el).filter((x) => set.has(x.id)).map((x) => { const c = JSON.parse(JSON.stringify(x)); return { ...c, id: uid(), ...moved(c, sh) }; });
+      const set = new Set(many), made = regroup(userParts(el).filter((x) => set.has(x.id)).map((x) => { const c = JSON.parse(JSON.stringify(x)); return { ...c, id: uid(), ...moved(c, sh) }; })); // 묶음은 새 묶음으로 (3.19)
       patch(el, `부재 ${made.length}개 복제`, { parts: [...userParts(el), ...made] }, true);
       pick = made.map((x) => x.id); sel = pick[pick.length - 1]; formKey = ''; quickKey = '';
       refreshPanes();
@@ -2520,21 +2722,22 @@
     const { ha, hs, va, vs } = axesOf(viewNow()), w = extentOn(q, ha), h = extentOn(q, va), sh = [0, 0, 0];
     if (w <= h) sh[ha] = r1(w + 50) * (hs || 1); else sh[va] = r1(h + 250) * (vs || 1);
     const c = JSON.parse(JSON.stringify(q));
-    delete c.id;
+    delete c.id; delete c.gp; // 묶음 안의 부재 하나를 복제하면 묶음 밖의 새 부재 (3.19)
     return addPart(el, { ...c, ...moved(c, sh) }, '부재 복제');
   }
-  /** 여러 개: 같은 간격으로 몇 개 더 */
+  /** 여러 개: 같은 간격으로 몇 개 더 — 함께 고른 것(묶음)이면 한 벌씩 (3.19) */
   async function arrayPart() {
-    const el = cur(), q = curPart();
-    if (!el || !q) return null;
-    const v = viewNow(), A = axesOf(v), w = extentOn(q, A.ha), h = extentOn(q, A.va);
+    const el = cur(), many = el ? picks(el) : [], q = many.length ? null : curPart();
+    if (!el || (!q && !many.length)) return null;
+    const v = viewNow(), A = axesOf(v), box = many.length ? pickBox(el, many) : null, bz = box ? [box.w, box.d, box.h] : null;
+    const w = bz ? bz[A.ha] : extentOn(q, A.ha), h = bz ? bz[A.va] : extentOn(q, A.va);
     const dirs = [['r', '오른쪽 →'], ['u', '위 ↑'], ['l', '← 왼쪽'], ['d', '아래 ↓'], ['f', (DEPTH[v] || DEPTH.front)[2].replace(/ \(.*\)/, '')], ['b', (DEPTH[v] || DEPTH.front)[3]]];
     const def = w <= h ? 'r' : 'u';
     let dir = def;
     const r = await App.ui.dialog({
-      title: '여러 개 늘어놓기',
+      title: many.length ? `여러 벌 늘어놓기 — ${pickGroup(el, many) ? '묶음' : '부재'} ${many.length}개` : '여러 개 늘어놓기',
       html: `<div class="field-grid">
-          <div class="field"><label class="field-label" for="dsArrN">몇 개 더</label><div class="field-box"><input id="dsArrN" type="text" inputmode="numeric" value="3" autocomplete="off"><span class="field-unit">개</span></div></div>
+          <div class="field"><label class="field-label" for="dsArrN">${many.length ? '몇 벌 더' : '몇 개 더'}</label><div class="field-box"><input id="dsArrN" type="text" inputmode="numeric" value="3" autocomplete="off"><span class="field-unit">개</span></div></div>
           <div class="field"><label class="field-label" for="dsArrP">중심 간격</label><div class="field-box"><input id="dsArrP" type="text" inputmode="decimal" value="${r1(def === 'r' ? w + 50 : h + 250)}" autocomplete="off"><span class="field-unit">mm</span></div></div>
         </div>
         <div class="field"><span class="field-label">방향 <small>(${esc({ front: '정면도', top: '평면도', side: '측면도', iso: '지금 보는 방향', all: '정면도' }[v] || '정면도')} 기준)</small></span>
@@ -2554,14 +2757,19 @@
     if (r.id !== 'ok') return null;
     const n = Math.round(calc(r.body.querySelector('#dsArrN').value)), pitch = calc(r.body.querySelector('#dsArrP').value);
     if (!(n >= 1 && n <= 50) || !(pitch > 0)) { App.ui.toast('개수(1~50)와 간격을 넣어 주세요.'); return null; }
+    const src = many.length ? userParts(el).filter((x) => many.includes(x.id)) : [q];
+    if (n * src.length > 400) { App.ui.toast(`한 번에 ${Math.floor(400 / src.length)}벌까지 늘어놓을 수 있습니다.`); return null; }
     const { ha, hs, va, vs, ta, toward } = A, unit = [0, 0, 0];
     if (dir === 'r' || dir === 'l') unit[ha] = (dir === 'r' ? 1 : -1) * (hs || 1); else if (dir === 'u' || dir === 'd') unit[va] = (dir === 'u' ? 1 : -1) * (vs || 1); else unit[ta] = (dir === 'f' ? 1 : -1) * toward;
-    const base = JSON.parse(JSON.stringify(q));
-    delete base.id;
     const made = [];
-    for (let i = 1; i <= n; i++) made.push({ id: uid(), ...base, ...moved(base, unit.map((u) => u * pitch * i)) });
-    patch(el, '여러 개 늘어놓기', { parts: [...userParts(el), ...made] }, true);
-    sel = made[made.length - 1].id; formKey = '';
+    for (let i = 1; i <= n; i++) {
+      const one = src.map((x) => { const c = JSON.parse(JSON.stringify(x)); delete c.id; if (!many.length) delete c.gp; return { id: uid(), ...c, ...moved(c, unit.map((u) => u * pitch * i)) }; });
+      made.push(...(many.length ? regroup(one) : one)); // 묶음은 벌마다 새 묶음으로 (3.19)
+    }
+    patch(el, many.length ? '여러 벌 늘어놓기' : '여러 개 늘어놓기', { parts: [...userParts(el), ...made] }, true);
+    if (many.length) { pick = made.slice(-src.length).map((x) => x.id); sel = pick[pick.length - 1]; quickKey = ''; } // 마지막 벌이 골라짐
+    else sel = made[made.length - 1].id;
+    formKey = '';
     refreshPanes();
     return made.length;
   }
@@ -2923,8 +3131,8 @@
     const many = picks(el);
     if (many.length || pickMode) { // 함께 고르기 (3.18): [부재 N개 · 둘레 크기] 복제 · 삭제 · 더보기 · ✕ / 조금씩 옮기기 / 더 고르기 · 모두 · 뒤집기 · 자재·색
       const v0 = viewNow(), compact0 = compactBar(), top3d0 = !!axesOf(v0).top, one = !many.length && !!sel && userParts(el).some((x) => x.id === sel);
-      const box = many.length ? pickBox(el, many) : null;
-      const key = `pick|${el.id}|${many.join(',')}|${sel || ''}|${pickMode}|${v0}|${step}|${compact0}|${barOpen}|${top3d0}|${box ? [box.w, box.d, box.h].join() : ''}|${App.pointerTouch ? 't' : 'm'}`;
+      const box = many.length ? pickBox(el, many) : null, grp = pickGroup(el, many), anyGp = many.some((id) => gpOf(el, id));
+      const key = `pick|${el.id}|${many.join(',')}|${sel || ''}|${pickMode}|${v0}|${step}|${compact0}|${barOpen}|${top3d0}|${box ? [box.w, box.d, box.h].join() : ''}|${App.pointerTouch ? 't' : 'm'}|${grp || ''}|${anyGp}`;
       cell = null; cellKind = '';
       if (stageEl) stageEl.classList.add('has-dsq');
       bar.classList.remove('is-addopen');
@@ -2942,10 +3150,10 @@
         } else {
           bar.innerHTML = `
             <div class="ds-q-row ds-q-main ds-q-pick">
-              <button type="button" class="btn ds-q-name ds-q-edit" data-dq="edit" title="함께 고른 부재 — 목록 · 자재·색 · 자리를 한 칸에서"><span class="ico ico-sm" data-icon="edit"></span><span class="ds-q-et"><b>부재 ${many.length}개</b><small id="dsQSize">${esc(`${fmt(box.w)} × ${fmt(box.d)} × ${fmt(box.h)}`)}</small></span></button>
+              <button type="button" class="btn ds-q-name ds-q-edit" data-dq="edit" title="${grp ? '묶음' : '함께 고른 부재'} — 목록 · 자재·색 · 자리를 한 칸에서"><span class="ico ico-sm" data-icon="edit"></span><span class="ds-q-et"><b>${grp ? '묶음' : '부재'} ${many.length}개</b><small id="dsQSize">${esc(`${fmt(box.w)} × ${fmt(box.d)} × ${fmt(box.h)}`)}</small></span></button>
               <button type="button" class="btn" data-dq="dup" title="함께 고른 것을 한 벌 더 (Ctrl+D)">복제</button>
               <button type="button" class="btn btn-danger" data-dq="del" title="함께 고른 것을 모두 지우기 (Del)">삭제</button>
-              <button type="button" class="btn ds-q-morebtn" data-dq="more" aria-expanded="${barOpen}" aria-label="${barOpen ? '접기' : '더 보기: 조금씩 옮기기 · 더 고르기 · 뒤집기 · 자재·색'}" title="조금씩 옮기기 · 더 고르기 · 좌우·위아래 뒤집기 · 자재·색">${barOpen ? '접기' : '더보기'}</button>
+              <button type="button" class="btn ds-q-morebtn" data-dq="more" aria-expanded="${barOpen}" aria-label="${barOpen ? '접기' : '더 보기: 조금씩 옮기기 · 더 고르기 · 맞추기 · 묶기 · 여러 개 · 자재·색'}" title="조금씩 옮기기 · 더 고르기 · 맞추기·같은 간격·뒤집기 · 묶기 · 여러 개 · 자재·색">${barOpen ? '접기' : '더보기'}</button>
               <button type="button" class="btn ds-q-x" data-dq="pclose" aria-label="함께 고르기 풀기" title="풀기 (Esc)">✕</button>
             </div>
             <div class="ds-q-row ds-q-extra ds-q-nudge">
@@ -2960,8 +3168,9 @@
             <div class="ds-q-row ds-q-extra ds-q-ops">
               <button type="button" class="btn" data-dq="pickmode" aria-pressed="${pickMode}" title="켜면 부재를 누를 때마다 더하고 빼고, 빈 곳을 끌면 상자로 고릅니다 (PC는 Shift·Ctrl을 누른 채)">더 고르기</button>
               <button type="button" class="btn" data-dq="pall" title="직접 넣은 부재를 모두 고름 (Ctrl+A)">모두</button>
-              <button type="button" class="btn" data-dq="pflip" data-k="h" title="지금 보는 그림에서 좌우로 뒤집기 — 둘레의 가운데를 거울로 (모양·구멍도 거울에 비친 대로)">좌우 뒤집기</button>
-              <button type="button" class="btn" data-dq="pflip" data-k="v" title="지금 보는 그림에서 위아래로 뒤집기">위아래 뒤집기</button>
+              <button type="button" class="btn" data-dq="palign" title="끝·가운데 맞추기 · 같은 간격으로 벌리기 · 좌우/위아래 뒤집기">맞추기</button>
+              ${grp ? '<button type="button" class="btn" data-dq="pgroup" aria-pressed="true" title="묶음을 풀어 부재를 하나씩 고르게 (Ctrl+Shift+G)">묶음 풀기</button>' : `<button type="button" class="btn" data-dq="pgroup" aria-pressed="false" title="한 묶음으로 묶기 — 하나만 눌러도 묶음 전체가 골라지고 함께 옮겨짐 (Ctrl+G)${anyGp ? ' · 이미 묶인 것도 새 묶음에 합침' : ''}">묶기</button>`}
+              <button type="button" class="btn" data-dq="array" title="같은 간격으로 여러 벌 (서랍 한 벌·선반과 받침을 통째로)">여러 개</button>
               <button type="button" class="btn" data-dq="pmat" title="함께 고른 판·막대의 자재와 마감 색을 한꺼번에">자재·색</button>
             </div>`;
         }
@@ -3179,6 +3388,8 @@
       case 'pall': return pickAll();
       case 'pclose': pick = []; sel = null; pickMode = false; formKey = ''; quickKey = ''; refreshPanes(); render(); return true;
       case 'pflip': return flipPicked(btn && btn.dataset.k === 'v' ? 'v' : 'h');
+      case 'palign': return alignDialog();
+      case 'pgroup': return pickGroup(cur(), picks()) ? ungroupPicked() : groupPicked();
       case 'pmat': return openPartFields({ sec: 'm-mat' });
       case 'edit': return openPartFields();
       case 'explode': return act('ds-explode');
@@ -3848,7 +4059,9 @@
           <li><b>테이퍼</b>로 다리 끝을 가늘게 합니다.</li>
           <li><b>문·서랍</b>: 판을 고르고 <b>더보기 → 문·서랍</b>에서 문(왼쪽·오른쪽 경첩)·서랍 앞판·서랍 통으로 정하면 <b>3D 보기</b>에서 열립니다 (속성의 ‘3D에서 움직임’과 같음). 빈 칸에 맞는 문짝·서랍은 빈 칸을 눌러 넣습니다.</li>
           <li>같은 자리를 다시 누르면 <b>뒤에 있는 부재</b>가 골라집니다.</li>
-          <li><b>함께 고르기</b>: PC는 <b>Shift·Ctrl을 누른 채 부재를 누르면</b> 더하고 빼고, <b>Shift를 누른 채 빈 곳을 끌면</b> 상자 안에 다 들어간 부재를 고릅니다 (<b>Ctrl+A</b>는 직접 넣은 부재 모두). 휴대폰은 부재를 <b>꾹 누르거나</b> 더보기의 <b>더 고르기</b>를 켜고, 누를 때마다 더하고 빼며 빈 곳을 끌면 상자로 고릅니다. 고른 묶음은 끌거나 화살표로 <b>같이 옮기고</b>, 아래 막대의 <b>복제 · 삭제</b>, 더보기의 <b>좌우·위아래 뒤집기 · 자재·색</b>을 한 번에 합니다 (실행 취소도 한 번에). <b>편집</b>을 누르면 고른 부재 목록 · 자재·마감 색 · 자리를 한 칸에서 고치고, 목록에서 하나를 누르면 그것만 고릅니다. 풀려면 <b>✕</b>나 Esc.</li>
+          <li><b>함께 고르기</b>: PC는 <b>Shift·Ctrl을 누른 채 부재를 누르면</b> 더하고 빼고, <b>Shift를 누른 채 빈 곳을 끌면</b> 상자 안에 다 들어간 부재를 고릅니다 (<b>Ctrl+A</b>는 직접 넣은 부재 모두). 휴대폰은 부재를 <b>꾹 누르거나</b> 더보기의 <b>더 고르기</b>를 켜고, 누를 때마다 더하고 빼며 빈 곳을 끌면 상자로 고릅니다. 함께 고른 것은 끌거나 화살표로 <b>같이 옮기고</b>, 아래 막대의 <b>복제 · 삭제</b>, 더보기의 <b>맞추기 · 묶기 · 여러 개 · 자재·색</b>을 한 번에 합니다 (실행 취소도 한 번에). <b>편집</b>을 누르면 고른 부재 목록 · 자재·마감 색 · 자리를 한 칸에서 고치고, 목록에서 하나를 누르면 그것만 고릅니다. 풀려면 <b>✕</b>나 Esc.</li>
+          <li><b>맞추기</b>: 함께 고른 것의 왼쪽·가운데·오른쪽, 위·가운데·아래, 앞·뒤 끝을 맞춥니다. <b>같은 간격</b>은 양 끝 것은 그대로 두고 사이 틈을 고르게 (셋 이상), 틈을 숫자로 넣으면 첫째부터 그 틈으로 붙여 놓습니다. 좌우·위아래 뒤집기도 이 창에 있습니다.</li>
+          <li><b>묶기</b>: 서랍 한 벌처럼 늘 같이 움직이는 부재를 한 묶음으로 (PC: <b>Ctrl+G</b>). 그다음부터는 하나만 눌러도 <b>묶음 전체</b>가 골라지고 끌면 통째로 옮겨집니다. <b>한 번 더 누르면 그 부재 하나만</b> 골라 고칩니다 (편집 칸의 ‘묶음 고르기 · 묶음에서 빼기’). 풀려면 묶음을 고르고 <b>묶음 풀기</b> (Ctrl+Shift+G). 복제·여러 개로 만든 것은 새 묶음이 됩니다.</li>
           <li><span class="ds-dot is-teal"></span> 수납장·테이블처럼 값으로 만든 설계는 청록 점을 끌거나 전체 치수 숫자를 눌러 크기를 바꾸고, 하나씩 고치려면 부재를 눌러 <b>부재로 풀어 고치기</b>.</li>
           <li><b>아트월</b>은 정면도에서 바로: <b>구역을 누르면</b> 아래에 마감(도장·웨인스코팅·템바·루바·타일…)·색·치수·나누기가 나오고, 구역 사이의 청록 <b>↔ 점</b>을 끌면 폭이 바뀝니다. <b>니치·TV 자리·선반·하부장·벽난로 자리</b>는 누르고 끌어 옮기고 주황 점으로 크기를 바꿉니다. 아무것도 안 골랐을 때의 <b>＋구역 · ＋니치 · ＋TV · ＋선반 · ＋하부장 · ＋벽난로 · ＋통로</b>로 넣습니다. 구역 <b>치수</b>에서 경계에 세로 조명을 켤 수 있습니다.</li>
           <li><b>틀만</b>(아트월·게이트): 위쪽 표시 단추 <b>틀만</b>을 켜면 마감·바탕판이 빠지고 속 틀과 부재 이름(샛기둥·킹스터드·헤더·크리플…), 개구부의 틀 안치수가 나옵니다 — 그때는 틀 부재를 눌러 길이를 봅니다.</li></ul>
@@ -4051,6 +4264,11 @@
       case 'ds-pick-out': return btn ? togglePick(btn.dataset.id) : null;
       case 'ds-pick-dup': return dupPart();
       case 'ds-pick-flip': return flipPicked(btn && btn.dataset.k === 'v' ? 'v' : 'h');
+      case 'ds-pick-align': return alignDialog();
+      case 'ds-pick-group': return pickGroup(cur(), picks()) ? ungroupPicked() : groupPicked();
+      case 'ds-pick-ungroup': return ungroupPicked();
+      case 'ds-gp-pick': { const el = cur(); if (!el || !sel) return null; return setPicks(lastAs(unitOf(el, sel), sel)); }
+      case 'ds-gp-out': return leaveGroup();
       case 'ds-part-step': {
         step = STEPS[(STEPS.indexOf(step) + 1) % STEPS.length]; quickKey = ''; renderQuick();
         document.querySelectorAll('.ds-nudge-step').forEach((b) => { b.textContent = `${step}mm`; });
@@ -4417,7 +4635,10 @@
     step: () => step,
     /** 3D 창의 지금 상태 (시험·예시용): 여는 정도·문 떼기·분해 정도와 보는 방향·거리 */
     state3d: () => (st3d ? { ...st3d, dist: orbit ? orbit.cam.dist : null, yaw: orbit ? orbit.cam.yaw : null } : null),
-    select(id) { pick = []; sel = id; formKey = ''; quickKey = ''; refreshPanes(); render(); },
+    select(id) { selectOne(id); },
+    /** 묶음 · 맞추기 (3.19): 그냥 누름(묶음이면 통째로) · 여럿 중 하나를 누름 · 묶기 · 묶음 풀기 · 이 부재가 든 덩어리 · 고른 것이 묶음 하나인지 · 맞추기 · 같은 간격 · 맞추기 창 */
+    tapPart, reducePick, group: groupPicked, ungroup: ungroupPicked, unitOf: (id) => (cur() ? unitOf(cur(), id) : [id]), pickGroup: () => pickGroup(cur(), picks()),
+    align: alignPicked, spread: spreadPicked, alignDialog,
     /** 함께 고르기 (3.18): 고른 것들(둘 이상일 때) · 바꾸기 · 더하고 빼기 · 모두 · 켜기/끄기 · 둘레 상자 · 뒤집기 · 함께 옮기기 */
     picked: () => picks(), setPicks, togglePick, pickAll, pickMode: () => pickMode,
     setPickMode(on) { pickMode = !!on; quickKey = ''; renderQuick(); render(); return pickMode; },

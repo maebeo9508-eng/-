@@ -2290,7 +2290,7 @@ tr.is-warn th, tr.is-warn td { color: #b45309; }
 .ds-quick.is-compact.is-open .ds-q-ops:has(> .btn:nth-child(6)) { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; width: 100%; }
 /* 3.17: 구멍까지 일곱이면 네 개씩 두 줄 (셋째 줄에 하나만 남아 자리를 먹지 않게) */
 .ds-quick.is-compact.is-open .ds-q-ops:has(> .btn:nth-child(7)) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-/* 3.18: 함께 고르기 — 더보기 줄(더 고르기 · 모두 · 뒤집기 둘 · 자재·색)은 좁은 화면에서 세 개씩, 아직 하나 이하일 때 안내 글은 줄여서 */
+/* 3.18: 함께 고르기 — 더보기 줄(3.19: 더 고르기 · 모두 · 맞추기 · 묶기 · 여러 개 · 자재·색)은 좁은 화면에서 세 개씩 두 줄, 아직 하나 이하일 때 안내 글은 줄여서 */
 .ds-quick.is-compact.is-open[data-state="pick"] .ds-q-ops { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; width: 100%; }
 .ds-quick[data-state="pick"] .ds-q-pick .ds-q-hint { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ds-pick-list { display: flex; flex-direction: column; gap: 4px; }
@@ -2300,6 +2300,19 @@ tr.is-warn th, tr.is-warn td { color: #b45309; }
 .ds-pick-one small { font-size: 11.5px; color: var(--fg-muted); font-weight: 500; }
 .ds-pick-out { flex: none; min-width: 52px; }
 .ds-pick-foot { flex-wrap: wrap; }
+/* 3.19: 맞추기 창 — 줄마다 [이름 | 단추 셋], 같은 간격은 [틈 칸 | 가로로 | 세로로] · 묶음 안의 부재 표시 */
+.ds-align .field-group-label { margin: 12px 0 6px; line-height: 1.35; }
+.ds-align .field-group-label:first-child { margin-top: 0; }
+.ds-align .field-group-label small { font-weight: 500; color: var(--fg-muted); margin-left: 4px; }
+.ds-al-row { display: grid; grid-template-columns: 50px repeat(3, minmax(0, 1fr)); gap: 6px; align-items: center; margin: 0 0 6px; }
+.ds-al-row .btn { min-height: 40px; padding: 0 6px; justify-content: center; }
+.ds-al-t { font-size: 12.5px; font-weight: 600; color: var(--fg-muted); white-space: nowrap; }
+.ds-al-gap { grid-template-columns: minmax(0, 1.15fr) repeat(2, minmax(0, 1fr)); }
+.ds-al-gap .field-box { min-height: 40px; }
+.ds-al-gap input { min-width: 0; width: 100%; }
+.ds-gp-note { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 2px 0 8px; padding: 6px 8px; border: 1px dashed #e8590c; border-radius: 8px; }
+.ds-gp-t { flex: 1 1 auto; min-width: 0; font-size: 12.5px; color: var(--fg-muted); }
+.ds-gp-t b { color: #e8590c; }
 
 /* ── 3.11: 아트월을 화면에서 바로 — 구역·개구부를 고르면 아래 막대에 마감·종류 고르기 ── */
 .ds-q-chips { gap: 5px; }

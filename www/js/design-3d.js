@@ -833,10 +833,10 @@
     if (!list.length) list = pickNear(press.x, press.y);
     const id = UI().selected();
     if (press.add) { if (list.length) UI().togglePick(list[0].q.id); draw(); return; } // 함께 고르기: 더하거나 뺌 (빈 곳은 그대로)
-    if (press.onPick) { UI().select(press.onPick); draw(); return; } // 여럿 중 하나를 그냥 누름: 그것만
+    if (press.onPick) { UI().reducePick(press.onPick); draw(); return; } // 여럿 중 하나를 그냥 누름: 그 부재가 든 묶음, 바로 그 묶음이면 그것만 (3.19)
     if (press.onSel) { // 고른 부재를 다시 누름: 그 뒤에 있는 부재로 (하나뿐이면 그대로)
-      if (list.length > 1) { const i = list.findIndex((x) => x.q.id === id); UI().select(list[(i + 1) % list.length].q.id); }
-    } else UI().select(list.length ? list[0].q.id : null);
+      if (list.length > 1) { const i = list.findIndex((x) => x.q.id === id); UI().tapPart(list[(i + 1) % list.length].q.id); }
+    } else UI().tapPart(list.length ? list[0].q.id : null); // 묶인 부재면 묶음 전체 (3.19)
     draw();
   }
   function onCancel(e) {

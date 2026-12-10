@@ -1,4 +1,4 @@
-// 3.18: 여러 부재 같이 고르기 — 휴대폰(더보기 → 함께 고르기 · 길게 누르기 · 빈 곳을 끌어 상자), PC(Shift·Ctrl+누르기 · Shift+끌기 상자 · Ctrl+A),
+// 3.18: 여러 부재 같이 고르기 (3.19: 뒤집기는 ‘맞추기’ 창으로 옮김) — 휴대폰(더보기 → 함께 고르기 · 길게 누르기 · 빈 곳을 끌어 상자), PC(Shift·Ctrl+누르기 · Shift+끌기 상자 · Ctrl+A),
 //       고른 묶음을 같이 옮기기(끌기·화살표·조금씩) · 복제 · 지우기 · 좌우/위아래 뒤집기 · 자재·마감 색 · 편집 칸(목록·자리) · 둘레 치수 글자,
 //       3D에서 Shift+누르기·같이 끌기, 고른 부재의 치수 글자와 화살표 단추가 겹치지 않음
 // 쓰는 법: (cd www && python3 -m http.server 8765 --bind 127.0.0.1 &)  →  node tests/check89.js [그림 폴더]
@@ -28,6 +28,8 @@ const J = (v) => JSON.stringify(v);
   const drag = async (pg, a, b, n = 8) => { await ptr(pg, 'pointerdown', a.x, a.y); await pg.waitForTimeout(40); for (let i = 1; i <= n; i++) { await ptr(pg, 'pointermove', a.x + ((b.x - a.x) * i) / n, a.y + ((b.y - a.y) * i) / n); await pg.waitForTimeout(25); } await ptr(pg, 'pointerup', b.x, b.y); await pg.waitForTimeout(400); };
   const quick = (pg, dq, k) => pg.evaluate(([d, kk]) => { const b = document.querySelector(`#dsQuick [data-dq="${d}"]${kk ? `[data-k="${kk}"]` : ''}`); if (!b) return false; b.click(); return true; }, [dq, k]);
   const setParts = async (pg, list, pick, view = 'front') => { await pg.evaluate(([L, s, v]) => { const el = App.design.current(); App.designUI.select(null); App.designUI.setPickMode(false); App.doc.transact('시험', () => App.doc.update(el.id, { parts: L })); App.designUI.select(s); App.designUI.setView(v); App.plan.fitToContent(); }, [list, pick, view]); await pg.waitForTimeout(1200); await noToast(pg); };
+  /** 3.19: 뒤집기는 더보기의 ‘맞추기’ 창 안에 */
+  const flipVia = async (pg, k) => { await openMore(pg); await quick(pg, 'palign'); await pg.waitForTimeout(300); await pg.evaluate((kk) => document.querySelector(`#dialogBody [data-fl="${kk}"]`).click(), k); await pg.waitForTimeout(350); };
   const openMore = async (pg) => { const e = await pg.getAttribute('#dsQuick [data-dq="more"]', 'aria-expanded'); if (e !== 'true') await quick(pg, 'more'); await pg.waitForTimeout(300); };
   /** 고른 부재의 화살표·돌리기 손잡이가 치수 글자에 겹치는지 (화면 픽셀로 잼): 겹치는 것들 */
   const overlaps = (pg, touch) => pg.evaluate((T) => {
@@ -89,18 +91,18 @@ const J = (v) => JSON.stringify(v);
   /* 더보기: 조금씩 옮기기 · 뒤집기 · 자재·색 */
   await openMore(m);
   const ops2 = await m.evaluate(() => { const bs = [...document.querySelectorAll('#dsQuick .ds-q-ops .btn')]; return { t: bs.map((b) => b.textContent.trim()), rows: new Set(bs.map((b) => Math.round(b.getBoundingClientRect().top))).size, r: Math.max(...bs.map((b) => Math.round(b.getBoundingClientRect().right))), nudge: document.querySelectorAll('#dsQuick .ds-q-nudge .btn').length }; });
-  ok('phone: the group’s “더보기” has nudge arrows and 더 고르기 · 모두 · 좌우 뒤집기 · 위아래 뒤집기 · 자재·색 (two lines, fitting)', J(ops2.t) === J(['더 고르기', '모두', '좌우 뒤집기', '위아래 뒤집기', '자재·색']) && ops2.rows === 2 && ops2.r <= 412 && ops2.nudge >= 7, J(ops2));
+  ok('phone: the group’s “더보기” has nudge arrows and 더 고르기 · 모두 · 맞추기 · 묶기 · 여러 개 · 자재·색 (3.19: flips moved into 맞추기; two lines, fitting)', J(ops2.t) === J(['더 고르기', '모두', '맞추기', '묶기', '여러 개', '자재·색']) && ops2.rows === 2 && ops2.r <= 412 && ops2.nudge >= 7, J(ops2));
   await shot(m, 'phone-more');
   await m.evaluate(() => { document.querySelector('#dsQuick [data-dq="nudge"][data-d="1,0"]').click(); }); await m.waitForTimeout(300);
   lp = await part(m, 'lp'); sh = await part(m, 'sh');
   ok('…the → nudge moves both 10 mm', lp.x === 10 && sh.x === 28, J([lp.x, sh.x]));
   await m.evaluate(() => App.actions.undo()); await m.waitForTimeout(300);
-  await quick(m, 'pflip', 'h'); await m.waitForTimeout(300);
+  await flipVia(m, 'h');
   lp = await part(m, 'lp'); sh = await part(m, 'sh');
   ok('…좌우 뒤집기 mirrors them about their middle (side board goes to the right end, shelf stays across)', lp.x === 764 && sh.x === 0 && lp.w === 18 && sh.w === 764, J([lp.x, sh.x]));
   await m.evaluate(() => App.actions.undo()); await m.waitForTimeout(300);
   await m.evaluate(() => App.designUI.setPicks(['tp', 'sh'])); await m.waitForTimeout(300);
-  await quick(m, 'pflip', 'v'); await m.waitForTimeout(300);
+  await flipVia(m, 'v');
   let tp = await part(m, 'tp'); sh = await part(m, 'sh');
   ok('…위아래 뒤집기 on top + shelf swaps them top-to-bottom (top to 351, shelf to 702)', tp.z === 351 && sh.z === 702 && tp.x === 18 && sh.x === 18, J([tp.z, sh.z]));
   await m.evaluate(() => App.actions.undo()); await m.waitForTimeout(300);
@@ -195,7 +197,7 @@ const J = (v) => JSON.stringify(v);
   await shot(p, 'pc-picked');
   /* 편집 칸 (PC는 오른쪽에 바로) */
   const gq = await p.evaluate(() => { const q = document.getElementById('dsPart'); return q ? { head: (q.querySelector('.ds-ph') || {}).textContent.replace(/\s+/g, ' ').trim(), rows: q.querySelectorAll('.ds-pick-row').length, foot: [...q.querySelectorAll('.ds-pick-foot .btn')].map((b) => b.textContent.trim()) } : null; });
-  ok('PC: the side panel shows the group (부재 2개 · two rows · 함께 복제 · 뒤집기 · 모두 지우기)', gq && /부재 2개/.test(gq.head) && /782 × 400 × 720/.test(gq.head) && gq.rows === 2 && J(gq.foot) === J(['함께 복제', '좌우 뒤집기', '위아래 뒤집기', '모두 지우기']), J(gq));
+  ok('PC: the side panel shows the group (부재 2개 · two rows · 맞추기 · 묶기 · 함께 복제 · 뒤집기 · 모두 지우기)', gq && /부재 2개/.test(gq.head) && /782 × 400 × 720/.test(gq.head) && gq.rows === 2 && J(gq.foot) === J(['맞추기', '묶기', '함께 복제', '좌우 뒤집기', '위아래 뒤집기', '모두 지우기']), J(gq));
   await p.evaluate(() => { const t = document.querySelector('#dsPart [data-pick="x"]'); t.value = '100'; t.dispatchEvent(new Event('change', { bubbles: true })); }); await p.waitForTimeout(400);
   lp = await part(p, 'lp'); sh = await part(p, 'sh');
   ok('…typing X 100 moves the group so its left end is at 100', lp.x === 100 && sh.x === 118, J([lp.x, sh.x]));

@@ -21,6 +21,7 @@
         if (ctrl && !e.altKey && e.code === 'KeyZ') { e.preventDefault(); if (e.shiftKey) App.actions.redo(); else App.actions.undo(); }
         else if (ctrl && !e.altKey && e.code === 'KeyY') { e.preventDefault(); App.actions.redo(); }
         else if (ctrl && !e.altKey && e.code === 'KeyD') { e.preventDefault(); App.designUI.dupPart(); }
+        else if (ctrl && !e.altKey && e.code === 'KeyG') { e.preventDefault(); if (e.shiftKey) App.designUI.ungroup(); else App.designUI.group(); } // 묶기 · 묶음 풀기 (3.19)
         else if (ctrl && !e.altKey && e.code === 'KeyA') { e.preventDefault(); if (App.tools.id !== 'dselect') App.ui.setTool('dselect'); App.designUI.pickAll(); } // 직접 넣은 부재 모두 함께 고르기 (3.18)
         else if (!ctrl && !e.altKey && /^Arrow(Left|Right|Up|Down)$/.test(e.key) && App.designUI.selected()) { // 고른 부재 조금씩 옮기기 (Shift: 100mm)
           e.preventDefault();

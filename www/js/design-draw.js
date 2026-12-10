@@ -764,6 +764,14 @@
     const many = App.designUI && App.designUI.picked ? App.designUI.picked() : []; // 함께 고른 것 (3.18)
     labRec = [];
     const L = drawSheet(ctx, el, { px, sel, selSet: many.length > 1 ? new Set(many) : null, msel, view, caption: view === 'all', hidden: App.current.designHidden !== false, dims: App.current.designDims !== false, doors: App.current.designDoors !== false });
+    // 묶음 (3.19): 고른 것이 묶음 하나면 둘레에 점선 네모 (그림마다) — 하나로 움직인다는 표시
+    const gbox = many.length > 1 && App.designUI.pickGroup && App.designUI.pickGroup() ? App.designUI.pickBox() : null;
+    if (gbox) (view === 'all' ? ORTHO : ORTHO.includes(view) ? [view] : []).forEach((vw) => {
+      const sp = partSpan(gbox, vw), a = paperOf(L, vw, sp.lo[0], sp.lo[1]), b = paperOf(L, vw, sp.hi[0], sp.hi[1]), m = 5 * px;
+      ctx.save(); ctx.strokeStyle = '#e8590c'; ctx.globalAlpha = 0.8; ctx.lineWidth = 1.3 * px; ctx.setLineDash([6 * px, 4 * px]);
+      ctx.strokeRect(Math.min(a.x, b.x) - m, Math.min(a.y, b.y) - m, Math.abs(b.x - a.x) + 2 * m, Math.abs(b.y - a.y) + 2 * m);
+      ctx.restore();
+    });
     // 그림 하나를 볼 때: 고른 부재의 크기·자리 치수 (눌러서 숫자로 고침). 함께 고른 것이면 그 둘레의 크기·자리
     const q = !ORTHO.includes(view) || el.kind === 'model' ? null : many.length > 1 ? App.designUI.pickBox() : sel ? L.B.parts.find((x) => x.id === sel && !x.halo) : null;
     if (q && App.current.designDims !== false) tapDims = drawPartDims(ctx, L, view, q, px).map((t) => ({ ...t, view, id: q.id }));

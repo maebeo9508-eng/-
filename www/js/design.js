@@ -1177,6 +1177,8 @@
     const depth = face === 'f' || face === 'b' ? b.max[1] - b.min[1] : b.max[0] - b.min[0];
     return { ...q, dr: 'u', ...(q.mv === 'df' ? { front: true } : {}), an: { t: 'drawer', v: out, max: q.mx || Math.max(120, Math.min(420, Math.round(depth * 0.7))) } };
   }
+  /** 묶음 (3.19): 같은 gp를 가진 직접 넣은 부재는 화면에서 한 덩어리로 골라지고 옮겨짐 (부재표·재단에는 상관없음) */
+  const gpOf = (q) => (typeof q.gp === 'string' && /^[\w-]{1,32}$/.test(q.gp) ? { gp: q.gp } : {});
   function cleanPart(q, i) {
     if (!q || typeof q !== 'object') return null;
     const f = (v) => (Number.isFinite(+v) ? r1(+v) : 0);
@@ -1184,13 +1186,13 @@
     const m = keep ? (keep === 'slab' ? 'top' : 'fix') : mat(q.m) ? q.m : 'ply18', n = String(q.n || '부재').slice(0, 30), id = typeof q.id === 'string' ? q.id : `u${i}`;
     if ((q.role === 'lite' || q.m === 'ledline') && Array.isArray(q.a) && Array.isArray(q.b) && !q.halo) { // LED 라인
       const L = LS();
-      return { id, s: 'bar', n, m: 'ledline', role: 'lite', a: q.a.slice(0, 3).map(f), b: q.b.slice(0, 3).map(f), lt: L.type(q.lt).id, k: L.temp(q.k), pf: q.pf === 'none' ? 'none' : 'alu', c: L.light(q.k), ...(q.run ? { run: String(q.run).slice(0, 24) } : {}), user: true };
+      return { id, s: 'bar', n, m: 'ledline', role: 'lite', a: q.a.slice(0, 3).map(f), b: q.b.slice(0, 3).map(f), lt: L.type(q.lt).id, k: L.temp(q.k), pf: q.pf === 'none' ? 'none' : 'alu', c: L.light(q.k), ...(q.run ? { run: String(q.run).slice(0, 24) } : {}), ...gpOf(q), user: true };
     }
     const nt = typeof q.nt === 'string' && q.nt.trim() ? { nt: q.nt.trim().slice(0, 40) } : {}; // 부재표 비고에 적을 글 (끝 30° 사선 따위)
     if (q.s === 'bar' && Array.isArray(q.a) && Array.isArray(q.b)) {
       const M = BARS.find((b) => b.id === m) ? m : 'sq50';
       const tp = Number.isFinite(+q.tp) && +q.tp > 0 && +q.tp < 1 ? { tp: Math.max(0.2, Math.round(+q.tp * 100) / 100) } : {}; // 끝 b를 가늘게 (테이퍼)
-      return { id, s: 'bar', n, m: M, role: 'bar', a: q.a.slice(0, 3).map(f), b: q.b.slice(0, 3).map(f), ...tp, ...nt, user: true };
+      return { id, s: 'bar', n, m: M, role: 'bar', a: q.a.slice(0, 3).map(f), b: q.b.slice(0, 3).map(f), ...tp, ...nt, ...gpOf(q), user: true };
     }
     const w = Math.max(1, f(q.w)), d = Math.max(1, f(q.d)), h = Math.max(1, f(q.h));
     const isBar = !keep && !!BARS.find((b) => b.id === m);
@@ -1209,7 +1211,7 @@
     if (q.s === 'rnd') { // 둥근 부재 (원·타원·모서리 R)
       const ax = ['x', 'y', 'z'].includes(q.ax) ? q.ax : 'z', r = Math.max(0, Math.min(5000, f(q.r)));
       // 각재·파이프의 길이는 둥근 면과 상관없이 가장 긴 쪽 (부재표의 절단 길이)
-      return { id, s: 'rnd', n, m, role: keep || (isBar ? 'bar' : 'panel'), ...(isBar ? { axis: w >= d && w >= h ? 'x' : d >= h ? 'y' : 'z' } : {}), x: f(q.x), y: f(q.y), z: f(q.z), w, d, h, ax, r, ...(q.full ? { full: true } : {}), ...col, ...eb, ...rmx, user: true };
+      return { id, s: 'rnd', n, m, role: keep || (isBar ? 'bar' : 'panel'), ...(isBar ? { axis: w >= d && w >= h ? 'x' : d >= h ? 'y' : 'z' } : {}), x: f(q.x), y: f(q.y), z: f(q.z), w, d, h, ax, r, ...(q.full ? { full: true } : {}), ...col, ...eb, ...rmx, ...gpOf(q), user: true };
     }
     if ((q.s === 'poly' || q.s === 'arc') && Array.isArray(q.pts)) { // 곡선 부재 (‘부재로 풀기’한 아치 벽 따위)
       const pts = q.pts.slice(0, 400).filter((p) => Array.isArray(p) && Number.isFinite(+p[0]) && Number.isFinite(+p[1])).map((p) => [f(p[0]), f(p[1])]);
@@ -1222,9 +1224,9 @@
       const hl = q.s === 'poly' ? cleanHoles(q.hl) : null; // 구멍 (3.17)
       const cv = { ...(rv && rv.some((r) => r > 0) ? { rv } : {}), ...(bw && bw.some((b) => Math.abs(b) > 0.05) ? { bw } : {}), ...(hl ? { hla: hl.map((h) => ({ ...h, u: lo[ku] + h.u, v: lo[kv] + h.v })) } : {}) };
       const P = q.s === 'poly' ? polyOn(ax, n, S, abs, lo[ka], th, cv) : arcOn(ax, n, S, abs, lo[ka], th, Math.max(1, Math.min(100, f(q.t) || 5)));
-      return { ...P, id, ...(keep === 'fix' ? { role: 'fix', m: 'fix' } : {}), ...col, ...(ax === 'y' && !keep && !rmx.rm ? mv : {}), ...(q.pg ? { pg: true } : {}), ...nt, ...eb, ...rmx, user: true };
+      return { ...P, id, ...(keep === 'fix' ? { role: 'fix', m: 'fix' } : {}), ...col, ...(ax === 'y' && !keep && !rmx.rm ? mv : {}), ...(q.pg ? { pg: true } : {}), ...nt, ...eb, ...rmx, ...gpOf(q), user: true };
     }
-    return { id, s: 'box', n, m, role: keep || (isBar ? 'bar' : 'panel'), ...(isBar ? { axis: w >= d && w >= h ? 'x' : d >= h ? 'y' : 'z' } : {}), x: f(q.x), y: f(q.y), z: f(q.z), w, d, h, ...col, ...mv, ...rot, ...rmx, ...more, ...eb, ...nt, user: true };
+    return { id, s: 'box', n, m, role: keep || (isBar ? 'bar' : 'panel'), ...(isBar ? { axis: w >= d && w >= h ? 'x' : d >= h ? 'y' : 'z' } : {}), x: f(q.x), y: f(q.y), z: f(q.z), w, d, h, ...col, ...mv, ...rot, ...rmx, ...more, ...eb, ...nt, ...gpOf(q), user: true };
   }
   const cache = new WeakMap(); // 설계물 → { key, out }
   /** 설계물의 부재 전체(값으로 만든 것 + 직접 넣은 것)와 크기. 돌려주는 값: { parts, hw, info, size: { w, d, h }, min: [x, y, z] } */
