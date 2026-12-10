@@ -85,10 +85,10 @@
   function fit(toSel = false) {
     if (!st.R || !st.scene) return;
     let b = st.scene.bounds;
-    const el = D().current(), id = UI().selected();
-    if (toSel && el && id && st.map) {
-      const q = D().build(el).parts.find((x) => x.id === id);
-      if (q) { const S = D().corners(q).map(st.map); b = { min: [0, 1, 2].map((k) => Math.min(...S.map((p) => p[k]))), max: [0, 1, 2].map((k) => Math.max(...S.map((p) => p[k]))) }; }
+    const el = D().current(), id = UI().selected(), ids = many();
+    if (toSel && el && id && st.map) { // 함께 고른 것이면 그 전체로
+      const set = new Set(ids.length ? ids : [id]), S = D().build(el).parts.filter((x) => set.has(x.id) && !x.halo).flatMap((q) => D().corners(q).map(st.map));
+      if (S.length) b = { min: [0, 1, 2].map((k) => Math.min(...S.map((p) => p[k]))), max: [0, 1, 2].map((k) => Math.max(...S.map((p) => p[k]))) };
     }
     const c = [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2];
     const r = Math.max(0.05, Math.hypot(b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]) / 2);
@@ -145,14 +145,14 @@
   function rebuild(force = false) {
     const el = isMode() ? D().current() : null;
     if (!el || !ensure()) return;
-    const sel = UI().selected(), doors = App.current.designDoors !== false;
+    const ids = many(), sel = ids.length ? ids.join(',') : UI().selected(), doors = App.current.designDoors !== false; // 함께 고른 것은 그 묶음으로 (3.18)
     if (el.kind === 'model') return rebuildModel(el);
     const B = D().build(el);
     if (!force && st.el === el && st.B === B && st.sel === sel && st.doors === doors) return;
     const same = st.elId === el.id, grew = same && st.B && st.B.parts.length !== B.parts.length; // 부재를 넣거나 지움
     const prevB = st.B;
     st.el = el; st.B = B; st.sel = sel; st.doors = doors;
-    const m = D().toModel(el, { pick: sel, hideDoors: !doors });
+    const m = D().toModel(el, { pick: ids.length ? new Set(ids) : sel, hideDoors: !doors });
     st.empty = !m;
     if (!m) { st.scene = null; st.map = null; draw(); return; }
     const scene = App.library.sceneOf(m), map = D().sceneMap(el);
@@ -247,6 +247,10 @@
   st.gz = 'size'; // 고른 부재의 손잡이 모드 (처음엔 크기)
   const clone = (o) => JSON.parse(JSON.stringify(o));
   const extent = (q) => { const c = D().corners(q); return { lo: [0, 1, 2].map((k) => Math.min(...c.map((p) => p[k]))), hi: [0, 1, 2].map((k) => Math.max(...c.map((p) => p[k]))) }; };
+  /** 여러 부재를 합친 범위 (함께 고른 것 끌기, 3.18) */
+  const extentAll = (qs) => { const E = qs.map(extent); return { lo: [0, 1, 2].map((k) => Math.min(...E.map((e) => e.lo[k]))), hi: [0, 1, 2].map((k) => Math.max(...E.map((e) => e.hi[k]))) }; };
+  /** 함께 고른 부재 id들 (둘 이상일 때만, 아니면 []) */
+  const many = () => (UI().picked ? UI().picked() : []);
   /** 설계 좌표의 점 p에서 방향 n으로 1mm 갈 때 화면에서 움직이는 픽셀 벡터.
       안 보이거나, 그 방향이 보는 쪽과 거의 나란해 화면에서 아주 짧으면(조금만 끌어도 크게 움직임) null */
   function screenDir(p, n) {
@@ -270,6 +274,7 @@
   function handles() {
     const el = D().current(), id = UI().selected();
     if (!el || !st.map || el.kind === 'model' || App.ui.tool !== 'dselect') return [];
+    if (many().length) return []; // 함께 고른 것: 손잡이 없이 몸통을 끌어 같이 옮김
     const Bs = basis(), out = [];
     if (!id) return sizeHandles(el, Bs);
     const q = (el.parts || []).find((x) => x.id === id);
@@ -395,7 +400,7 @@
     const pad = st.box && st.box.querySelector('.ds-gz');
     if (!pad) return;
     const el = D().current(), id = UI().selected();
-    const on = active() && !st.empty && !!el && el.kind !== 'model' && App.ui.tool === 'dselect' && !!id && (el.parts || []).some((x) => x.id === id);
+    const on = active() && !st.empty && !!el && el.kind !== 'model' && App.ui.tool === 'dselect' && !!id && !many().length && (el.parts || []).some((x) => x.id === id);
     if (pad.hidden === on) pad.hidden = !on;
     if (pad.dataset.now !== st.gz) { pad.dataset.now = st.gz; pad.querySelectorAll('[data-gz]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.gz === st.gz))); }
   }
@@ -747,6 +752,15 @@
     const el = D().current(), id = UI().selected();
     if (!el) return;
     const list = (st.press.list = pickAll(p.x, p.y));
+    // 함께 고르기 (3.18): Shift·Ctrl을 누른 채 누르고 떼면 더하거나 뺌 (Shift로 끌면 그대로 화면 옮기기) · ‘함께 고르기’가 켜져 있으면 그냥 눌러도
+    if (e.shiftKey || e.ctrlKey || e.metaKey) { st.press.add = true; return; }
+    const ids = many(), pm = !!(UI().pickMode && UI().pickMode());
+    st.press.add = pm;
+    if (ids.length) { // 여럿을 골랐을 때 그중 하나를 누름: 끌면 모두 같이 옮기기, 그냥 떼면 그것 하나만 고르기 (켜져 있으면 빼기)
+      const hitP = list.find((x) => ids.includes(x.q.id)), q = hitP ? (el.parts || []).find((x) => x.id === hitP.q.id) : null;
+      if (q) { st.press.onPick = q.id; st.drag = { kind: 'move', el, q: clone(q), t: hitP.t, started: false, many: (el.parts || []).filter((x) => ids.includes(x.id)).map(clone) }; }
+      return;
+    }
     const onSel = id ? list.find((x) => x.q.id === id) : null;
     // 1) 손잡이 — 고른 부재의 몸통 위에서는 점에 바로 닿았을 때만 (몸통은 끌어 옮기는 자리)
     const hs = handles(), R = onSel ? (touch() ? 15 : 10) : touch() ? 26 : 13;
@@ -818,6 +832,8 @@
     let list = press.list || pickAll(press.x, press.y);
     if (!list.length) list = pickNear(press.x, press.y);
     const id = UI().selected();
+    if (press.add) { if (list.length) UI().togglePick(list[0].q.id); draw(); return; } // 함께 고르기: 더하거나 뺌 (빈 곳은 그대로)
+    if (press.onPick) { UI().select(press.onPick); draw(); return; } // 여럿 중 하나를 그냥 누름: 그것만
     if (press.onSel) { // 고른 부재를 다시 누름: 그 뒤에 있는 부재로 (하나뿐이면 그대로)
       if (list.length > 1) { const i = list.findIndex((x) => x.q.id === id); UI().select(list[(i + 1) % list.length].q.id); }
     } else UI().select(list.length ? list[0].q.id : null);
@@ -837,8 +853,8 @@
   }
   /** 다른 부재의 면들 (축 k) */
   function facesOf(el, skipId, k) {
-    const out = [];
-    D().build(el).parts.forEach((o) => { if (o.id === skipId || o.halo) return; const c = D().corners(o); out.push(Math.min(...c.map((x) => x[k])), Math.max(...c.map((x) => x[k]))); });
+    const out = [], skip = (id) => (skipId instanceof Set ? skipId.has(id) : id === skipId); // 함께 끄는 것들은 Set
+    D().build(el).parts.forEach((o) => { if (skip(o.id) || o.halo) return; const c = D().corners(o); out.push(Math.min(...c.map((x) => x[k])), Math.max(...c.map((x) => x[k]))); });
     return out;
   }
   /** 값들(움직이는 것의 면) 가운데 하나가 다른 부재 면과 tol 안이면 그만큼, 아니면 null */
@@ -953,11 +969,12 @@
     if (!el || !st.map) return;
     if (!g.started) {
       g.started = true;
-      App.doc.begin('부재 옮기기');
+      App.doc.begin(g.many ? '함께 옮기기' : '부재 옮기기');
       const A = axes(), R0 = ray(press.x, press.y);
       g.k = st.cam.pitch < SIDE_PITCH ? A.ta : 2;                                   // 이 축은 그대로 (평면의 법선)
       g.g0 = st.map.back(R0.o.map((v, i) => v + R0.d[i] * g.t));                    // 잡은 점 (설계 좌표)
-      g.ext = extent(g.q);
+      g.ext = g.many ? extentAll(g.many) : extent(g.q);
+      g.skip = g.many ? new Set(g.many.map((q) => q.id)) : g.q.id;
     }
     const R1 = rayD(p.x, p.y), k = g.k;
     if (Math.abs(R1.d[k]) < 1e-9) return;
@@ -970,13 +987,14 @@
       const n = [0, 0, 0]; n[a] = 1;
       const sv = screenDir(g.g0, n), pxmm = sv ? Math.hypot(sv.x, sv.y) : 0, tol = pxmm ? 9 / pxmm : 20;
       if (pxmm && Math.abs(d) * pxmm < (touch() ? 8 : 3)) continue; // 거의 안 움직인 축은 그대로 (한쪽으로만 끌 때 다른 쪽이 간격에 맞춰 튀지 않게)
-      const f = free ? null : faceSnap([g.ext.lo[a] + d, g.ext.hi[a] + d], facesOf(el, g.q.id, a), Math.min(tol, 60));
+      const f = free ? null : faceSnap([g.ext.lo[a] + d, g.ext.hi[a] + d], facesOf(el, g.skip, a), Math.min(tol, 60));
       d = f != null ? d + f : Math.round((g.ext.lo[a] + d) / step) * step - g.ext.lo[a];
       sh[a] = d;
     }
-    setPart(el, g.q.id, moved(g.q, sh));
+    if (g.many) { const O = new Map(g.many.map((q) => [q.id, q])); App.doc.update(el.id, { parts: (el.parts || []).map((x) => (O.has(x.id) ? { ...x, ...moved(O.get(x.id), sh) } : x)) }); }
+    else setPart(el, g.q.id, moved(g.q, sh));
     const names = ['X', 'Y', 'Z'];
-    st.label = { text: [0, 1, 2].filter((a) => a !== k).map((a) => `${names[a]} ${sh[a] >= 0 ? '+' : ''}${fmt(sh[a])}`).join(' · '), x: p.x, y: p.y };
+    st.label = { text: `${g.many ? `${g.many.length}개 함께 · ` : ''}${[0, 1, 2].filter((a) => a !== k).map((a) => `${names[a]} ${sh[a] >= 0 ? '+' : ''}${fmt(sh[a])}`).join(' · ')}`, x: p.x, y: p.y };
     busy();
     draw();
   }

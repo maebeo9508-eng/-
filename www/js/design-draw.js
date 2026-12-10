@@ -24,6 +24,10 @@
   const visNow = (el) => { const noDoors = !!(App.current && App.current.designDoors === false), fr = frameOn(el); return noDoors || fr ? (q) => (!noDoors || !q.door) && (!fr || q.fr || q.wire) : null; };
   /** 종이 배치. 돌려주는 값: { B(부재), G(그림 사이), views: { front, top, side, iso }, rect(전체 범위) } */
   let tapDims = [];   // 화면에 그린 고른 부재 치수 글자 자리
+  /* 화면에 그린 치수 글자의 자리 (3.18): 고른 부재의 화살표·돌리기 점이 글자를 덮지 않게 비켜 놓을 때 씀.
+     scene()이 그리는 동안만 모음 (PDF·그림 저장은 안 모음) — [{ x0, y0, x1, y1 }] 종이 좌표 */
+  let labRec = null, labLast = [];
+  const labNote = (x0, y0, x1, y1) => { if (labRec) labRec.push({ x0: Math.min(x0, x1), y0: Math.min(y0, y1), x1: Math.max(x0, x1), y1: Math.max(y0, y1) }); };
   let frozen = null; // 부재를 끄는 동안: 그림 자리가 따라 움직이지 않게 끌기 시작할 때의 기준을 씀 { id, min, s }
   function layout(el) {
     const B = D().build(el);
@@ -231,6 +235,8 @@
   }
 
   /* ── 치수선 ── */
+  /** 지금 글꼴의 글자 높이 (종이 좌표): ctx.font의 px 값 */
+  const fontPx = (ctx, px) => { const m = /(\d+(?:\.\d+)?)px/.exec(ctx.font || ''); return m ? +m[1] : 11.5 * px; };
   function dimStyle(ctx, px) {
     ctx.strokeStyle = DIM; ctx.fillStyle = DIM; ctx.lineWidth = 1 * px; ctx.setLineDash([]);
     ctx.font = `600 ${11.5 * px}px ${FONT}`; ctx.textAlign = 'center';
@@ -246,13 +252,15 @@
     ctx.moveTo(x0 - t, y + t); ctx.lineTo(x0 + t, y - t);
     ctx.moveTo(x1 - t, y + t); ctx.lineTo(x1 + t, y - t);
     ctx.stroke();
-    const w = ctx.measureText(text).width, len = Math.abs(x1 - x0), mid = (x0 + x1) / 2;
-    if (w <= len - 4 * px) { ctx.textBaseline = 'bottom'; ctx.fillText(text, mid, y - 2 * px); return; }
+    const w = ctx.measureText(text).width, len = Math.abs(x1 - x0), mid = (x0 + x1) / 2, th = fontPx(ctx, px);
+    if (w <= len - 4 * px) { ctx.textBaseline = 'bottom'; ctx.fillText(text, mid, y - 2 * px); labNote(mid - w / 2 - 2 * px, y - 2 * px - th, mid + w / 2 + 2 * px, y); return; }
     // 좁은 칸: 글자를 세워서 그림과 치수선 사이에 (칸이 글자 높이보다 넓고, 사이에 들어갈 때만). 더 좁은 칸(판 두께 따위)은 뺌
     const gap = 30 * px; // 치수선과 그 안쪽(그림이나 앞 치수선) 사이
     if (len >= 13 * px && w <= gap - 6 * px) {
+      const cy = y - dir * (gap / 2 - 1.5 * px);
+      labNote(mid - th / 2 - 1 * px, cy - w / 2 - 1 * px, mid + th / 2 + 2 * px, cy + w / 2 + 1 * px);
       ctx.save();
-      ctx.translate(mid + 0.5 * px, y - dir * (gap / 2 - 1.5 * px));
+      ctx.translate(mid + 0.5 * px, cy);
       ctx.rotate(-Math.PI / 2);
       ctx.textBaseline = 'middle';
       ctx.fillText(text, 0, 0);
@@ -270,13 +278,15 @@
     ctx.moveTo(x - t, y0 + t); ctx.lineTo(x + t, y0 - t);
     ctx.moveTo(x - t, y1 + t); ctx.lineTo(x + t, y1 - t);
     ctx.stroke();
-    const w = ctx.measureText(text).width, len = Math.abs(y1 - y0), mid = (y0 + y1) / 2;
+    const w = ctx.measureText(text).width, len = Math.abs(y1 - y0), mid = (y0 + y1) / 2, th = fontPx(ctx, px);
     if (o && o.out) { // 선 바깥에 눕혀서
       ctx.save(); ctx.textAlign = dir > 0 ? 'left' : 'right'; ctx.textBaseline = 'middle';
       ctx.fillText(text, x + dir * 8 * px, mid); ctx.restore();
+      labNote(x + dir * 8 * px, mid - th / 2 - 1 * px, x + dir * (8 * px + w), mid + th / 2 + 1 * px);
       return;
     }
     if (w <= len - 4 * px) {
+      labNote(x - 2 * px - th, mid - w / 2 - 2 * px, x, mid + w / 2 + 2 * px);
       ctx.save();
       ctx.translate(x - 2 * px, mid);
       ctx.rotate(-Math.PI / 2);
@@ -287,8 +297,10 @@
     }
     // 좁은 칸: 선과 그림 사이에 눕혀서 (보조선 사이에 들어갈 때만)
     if (len >= 13 * px && w <= Math.abs(from - x) - 6 * px) {
+      const cx = (x + from) / 2 + dir * -1.5 * px;
+      labNote(cx - w / 2 - 1 * px, mid - th / 2, cx + w / 2 + 1 * px, mid + th / 2 + 1 * px);
       ctx.save(); ctx.textBaseline = 'middle';
-      ctx.fillText(text, (x + from) / 2 + dir * -1.5 * px, mid + 0.5 * px);
+      ctx.fillText(text, cx, mid + 0.5 * px);
       ctx.restore();
     }
   }
@@ -531,7 +543,7 @@
     } else {
       const paint = (shapes, iso) => {
         shapes.forEach(({ q, poly, shade, soft, outline, holes }) => {
-          const sel = o.sel && o.sel === q.id;
+          const sel = !!o.sel && (o.sel === q.id || !!(o.selSet && o.selSet.has(q.id))); // 함께 고른 것(3.18)도 주황으로
           const base = colorOf(q), led = q.role === 'led', lite = q.role === 'lite';
           ctx.beginPath();
           poly.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
@@ -732,6 +744,7 @@
   function scene(plan) {
     const el = D().current();
     const ctx = plan.ctx;
+    labLast = [];
     if (el && App.design3d && App.design3d.active()) { tapDims = []; return; } // 입체: 3D 작업 화면이 덮음
     tapDims = [];
     if (!el) return; // 설계물이 없으면 가운데 안내 카드가 뜸 (design-ui)
@@ -748,10 +761,13 @@
     App.draw.worldTransform(plan);
     const px = 1 / plan.view.scale, view = viewNow(), sel = App.designUI ? App.designUI.selected() : null;
     const msel = App.designUI && App.designUI.measureSel ? App.designUI.measureSel() : null;
-    const L = drawSheet(ctx, el, { px, sel, msel, view, caption: view === 'all', hidden: App.current.designHidden !== false, dims: App.current.designDims !== false, doors: App.current.designDoors !== false });
-    // 그림 하나를 볼 때: 고른 부재의 크기·자리 치수 (눌러서 숫자로 고침)
-    const q = sel && el.kind !== 'model' && ORTHO.includes(view) ? L.B.parts.find((x) => x.id === sel && !x.halo) : null;
+    const many = App.designUI && App.designUI.picked ? App.designUI.picked() : []; // 함께 고른 것 (3.18)
+    labRec = [];
+    const L = drawSheet(ctx, el, { px, sel, selSet: many.length > 1 ? new Set(many) : null, msel, view, caption: view === 'all', hidden: App.current.designHidden !== false, dims: App.current.designDims !== false, doors: App.current.designDoors !== false });
+    // 그림 하나를 볼 때: 고른 부재의 크기·자리 치수 (눌러서 숫자로 고침). 함께 고른 것이면 그 둘레의 크기·자리
+    const q = !ORTHO.includes(view) || el.kind === 'model' ? null : many.length > 1 ? App.designUI.pickBox() : sel ? L.B.parts.find((x) => x.id === sel && !x.halo) : null;
     if (q && App.current.designDims !== false) tapDims = drawPartDims(ctx, L, view, q, px).map((t) => ({ ...t, view, id: q.id }));
+    labLast = labRec; labRec = null;
     // 아무것도 안 골랐으면: 값으로 만든 설계의 전체 치수 글자를 눌러 폭·깊이·높이 값을 고침
     if (!sel && L.overall && L.overall.length && App.current.designDims !== false) {
       ctx.font = `600 ${11.5 * px}px ${FONT}`;
@@ -1000,6 +1016,8 @@
     VIEWS, viewNow, partSpan, paperOf, sizeParam, previewRect, compactOf, pad: padOf, edgesOf, viewRect, hitAll, frameOn, visNow,
     /** 화면에 그린 고른 부재 치수 글자 자리 (눌러서 고치기) */
     tapDims: () => tapDims,
+    /** 화면에 그린 치수 글자의 자리 (3.18) — 손잡이를 비켜 놓을 때 */
+    labelRects: () => labLast,
     /** 끄는 동안 그림 기준을 붙박음 (el을 주면 지금 기준으로, null이면 풂) */
     freeze(el) { if (!el) { frozen = null; return; } const L = layout(el); frozen = { id: el.id, min: L.min.slice(), s: { ...L.s } }; },
   };

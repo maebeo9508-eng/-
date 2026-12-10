@@ -1510,7 +1510,7 @@
       const led2 = q.role === 'led', metal = !!(M.metal || q.metal);
       out.push({
         corners: k,
-        color: o.pick && o.pick === q.id ? [0.95, 0.45, 0.1] : hexRgb(q.c || M.color), alpha: q.al != null ? q.al : M.alpha, metal,
+        color: o.pick && (o.pick === q.id || (o.pick instanceof Set && o.pick.has(q.id))) ? [0.95, 0.45, 0.1] : hexRgb(q.c || M.color), alpha: q.al != null ? q.al : M.alpha, metal,
         mat: q.role === 'lite' ? MAT.emissive : led2 || q.gl ? MAT.gloss : metal ? MAT.metal : q.role === 'panel' && !M.alpha ? MAT.grain : undefined, group: M.name || q.n,
       });
       });
