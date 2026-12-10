@@ -231,6 +231,14 @@
       c.stroke();
       c.fillRect(6, 10, 12, 10);
     },
+    // 숨김 (3.20): 눈에 빗금
+    eyeoff(c) {
+      c.lineWidth = 1.8;
+      c.beginPath(); c.moveTo(2.5, 12); c.quadraticCurveTo(12, 2.5, 21.5, 12); c.quadraticCurveTo(12, 21.5, 2.5, 12); c.closePath(); c.stroke();
+      c.beginPath(); c.arc(12, 12, 3.2, 0, Math.PI * 2); c.fill();
+      c.globalCompositeOperation = 'destination-out'; stroke(c, [4, 20.5, 20.5, 4], 4.4); c.globalCompositeOperation = 'source-over';
+      stroke(c, [4.5, 20, 20, 4.5], 1.9);
+    },
     gear(c) {
       const teeth = 8, ro = 10, ri = 7.4;
       c.beginPath();

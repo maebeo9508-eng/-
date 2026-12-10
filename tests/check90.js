@@ -55,7 +55,7 @@ const J = (v) => JSON.stringify(v);
   await m.evaluate(() => App.designUI.setPicks(['s1', 's2', 's3'])); await m.waitForTimeout(300);
   await openMore(m);
   const ops = await m.evaluate(() => { const bs = [...document.querySelectorAll('#dsQuick .ds-q-ops .btn')]; return { t: bs.map((b) => b.textContent.trim()), rows: new Set(bs.map((b) => Math.round(b.getBoundingClientRect().top))).size, r: Math.max(...bs.map((b) => Math.round(b.getBoundingClientRect().right))), clip: bs.some((b) => b.scrollWidth > b.clientWidth + 1) }; });
-  ok('phone: the picked group’s “더보기” row is 더 고르기 · 모두 · 맞추기 · 묶기 · 여러 개 · 자재·색 (two lines, fitting)', J(ops.t) === J(['더 고르기', '모두', '맞추기', '묶기', '여러 개', '자재·색']) && ops.rows === 2 && ops.r <= 412 && !ops.clip, J(ops));
+  ok('phone: the picked group’s “더보기” row is 더 고르기 · 모두 · 맞추기 · 묶기 · 여러 개 · 자재·색 · 숨김·잠금 · 부품 저장 (3.20: four a line, two lines, fitting)', J(ops.t) === J(['더 고르기', '모두', '맞추기', '묶기', '여러 개', '자재·색', '숨김·잠금', '부품 저장']) && ops.rows === 2 && ops.r <= 412 && !ops.clip, J(ops));
 
   /* 맞추기 창: 정면도에서 가로(왼쪽·가운데·오른쪽) · 세로(위·가운데·아래) · 깊이(앞·가운데·뒤) */
   await alignOpen(m);
@@ -249,7 +249,7 @@ const J = (v) => JSON.stringify(v);
   s = await state(p);
   ok('PC: Shift+click three shelves, Ctrl+G ties them into one group', !!g3[0] && g3.every((g) => g === g3[0]) && /묶음 3개/.test(s.text), J([g3, s.text]));
   const foot = await p.evaluate(() => { const q = document.getElementById('dsPart'); return q ? { head: q.querySelector('.ds-ph').textContent.replace(/\s+/g, ' ').trim(), foot: [...q.querySelectorAll('.ds-pick-foot .btn')].map((b) => b.textContent.trim()), out: q.querySelectorAll('.ds-pick-out').length } : null; });
-  ok('PC: the side panel says 묶음 3개 with 맞추기 · 묶음 풀기 · 함께 복제 · 뒤집기 · 모두 지우기 (no 빼기 buttons in a group)', foot && /묶음 3개/.test(foot.head) && J(foot.foot) === J(['맞추기', '묶음 풀기', '함께 복제', '좌우 뒤집기', '위아래 뒤집기', '모두 지우기']) && foot.out === 0, J(foot));
+  ok('PC: the side panel says 묶음 3개 with 맞추기 · 묶음 풀기 · 함께 복제 · 내 부품에 저장 · 뒤집기 · 모두 지우기 (no 빼기 buttons in a group)', foot && /묶음 3개/.test(foot.head) && J(foot.foot) === J(['맞추기', '묶음 풀기', '함께 복제', '내 부품에 저장', '좌우 뒤집기', '위아래 뒤집기', '모두 지우기']) && foot.out === 0, J(foot));
   await noToast(p);
   await shot(p, 'pc-group');
   await p.keyboard.press('Escape'); await p.waitForTimeout(300);

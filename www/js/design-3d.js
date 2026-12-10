@@ -152,7 +152,7 @@
     const same = st.elId === el.id, grew = same && st.B && st.B.parts.length !== B.parts.length; // 부재를 넣거나 지움
     const prevB = st.B;
     st.el = el; st.B = B; st.sel = sel; st.doors = doors;
-    const m = D().toModel(el, { pick: ids.length ? new Set(ids) : sel, hideDoors: !doors });
+    const m = D().toModel(el, { pick: ids.length ? new Set(ids) : sel, hideDoors: !doors, hideHidden: true }); // 숨긴 부재는 작업 화면에서 뺌 (3.20)
     st.empty = !m;
     if (!m) { st.scene = null; st.map = null; draw(); return; }
     const scene = App.library.sceneOf(m), map = D().sceneMap(el);
@@ -513,13 +513,14 @@
     syncGz();
   }
 
-  /* ── 고르기: 광선과 부재 상자(막대는 선분 둘레). 가까운 것부터 [{ q, t }] ── */
-  function pickAll(x, y) {
+  /* ── 고르기: 광선과 부재 상자(막대는 선분 둘레). 가까운 것부터 [{ q, t }].
+     숨긴 부재는 늘 빼고, 잠근 부재는 고를 때 지나침 — all이면 넣음 (모양 그릴 면 찾기) (3.20) ── */
+  function pickAll(x, y, all = false) {
     const el = D().current();
     if (!el || !st.map || el.kind === 'model') return [];
     const Bs = basis(), R0 = ray(x, y, Bs), doors = App.current.designDoors !== false, out = [];
     D().build(el).parts.forEach((q) => {
-      if (q.halo || (!doors && q.door)) return;
+      if (q.halo || (!doors && q.door) || q.hide || (q.lock && !all)) return;
       let t = null;
       if (q.s === 'bar') {
         const A = st.map(q.a), Bq = st.map(q.b), u = sub(Bq, A), w0 = sub(R0.o, A), a = dot(R0.d, R0.d), b = dot(R0.d, u), c = dot(u, u), d = dot(R0.d, w0), e = dot(u, w0);
@@ -574,7 +575,7 @@
   function penReset() { pen.plane = null; pen.pts = []; pen.hov = null; }
   /** 누른 자리의 면: 가장 앞의 (반듯한) 부재 상자에서 광선이 닿은 면 → { ax, k, a(면 자리 mm), out(±1 바깥 쪽), lo, hi(그 면 두 축 범위), n } */
   function penFace(x, y) {
-    const hitQ = pickAll(x, y).find((o) => o.q.s !== 'bar' && !D().rotated(o.q) && !D().tilted(o.q) && o.q.role !== 'lite');
+    const hitQ = pickAll(x, y, true).find((o) => o.q.s !== 'bar' && !D().rotated(o.q) && !D().tilted(o.q) && o.q.role !== 'lite'); // 잠근 판의 면에도 그림
     if (!hitQ) return null;
     const q = hitQ.q, R0 = rayD(x, y), hp = R0.o.map((v, i) => v + R0.d[i] * hitQ.t), e = extent(q);
     let best = null;
@@ -836,7 +837,10 @@
     if (press.onPick) { UI().reducePick(press.onPick); draw(); return; } // 여럿 중 하나를 그냥 누름: 그 부재가 든 묶음, 바로 그 묶음이면 그것만 (3.19)
     if (press.onSel) { // 고른 부재를 다시 누름: 그 뒤에 있는 부재로 (하나뿐이면 그대로)
       if (list.length > 1) { const i = list.findIndex((x) => x.q.id === id); UI().tapPart(list[(i + 1) % list.length].q.id); }
-    } else UI().tapPart(list.length ? list[0].q.id : null); // 묶인 부재면 묶음 전체 (3.19)
+    } else {
+      UI().tapPart(list.length ? list[0].q.id : null); // 묶인 부재면 묶음 전체 (3.19)
+      if (!list.length && UI().lockTip && pickAll(press.x, press.y, true).some((o) => o.q.lock)) UI().lockTip(); // 잠근 부재를 누름: 왜 안 골라지는지 (3.20)
+    }
     draw();
   }
   function onCancel(e) {
@@ -854,7 +858,7 @@
   /** 다른 부재의 면들 (축 k) */
   function facesOf(el, skipId, k) {
     const out = [], skip = (id) => (skipId instanceof Set ? skipId.has(id) : id === skipId); // 함께 끄는 것들은 Set
-    D().build(el).parts.forEach((o) => { if (skip(o.id) || o.halo) return; const c = D().corners(o); out.push(Math.min(...c.map((x) => x[k])), Math.max(...c.map((x) => x[k]))); });
+    D().build(el).parts.forEach((o) => { if (skip(o.id) || o.halo || o.hide) return; const c = D().corners(o); out.push(Math.min(...c.map((x) => x[k])), Math.max(...c.map((x) => x[k]))); }); // 숨긴 부재에는 안 붙음 (3.20)
     return out;
   }
   /** 값들(움직이는 것의 면) 가운데 하나가 다른 부재 면과 tol 안이면 그만큼, 아니면 null */

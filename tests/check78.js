@@ -145,7 +145,7 @@ const SEEN = `(sel) => { const e = document.querySelector(sel); if (!e) return f
     ok('picking a mode in the panel switches and closes it', (await p.evaluate(() => App.modes.get())) === 'design' && !(await seen(p, '#modeSwitch')));
     await p.evaluate(() => App.designUI.add('free', null, '내 책장')); await p.waitForTimeout(500);
     const blank = await p.evaluate(() => [...document.querySelectorAll('#dsQuick [data-dq]')].filter((b) => b.getBoundingClientRect().width > 0).map((b) => b.dataset.dq + (b.dataset.k ? ':' + b.dataset.k : '')).join());
-    ok('blank design: the add row is open with 통 만들기 first', blank === 'box,add:hp,add:vp,add:bar', blank);
+    ok('blank design: the add row is open with 통 만들기 first (and 내 부품 last)', blank === 'box,add:hp,add:vp,add:bar,mp', blank);
     await p.evaluate(bookcase); await p.waitForTimeout(700);
     const top = { views: await p.evaluate(() => [...document.querySelectorAll('#dsViews .ds-view')].filter((b) => b.getBoundingClientRect().width > 0).map((b) => b.dataset.dview).join()), pill: await rect(p, '#dsViews'), name: await seen(p, '#btnDsShow'), undo: await rect(p, '#btnUndo') };
     ok('views fold to one button showing the current view (design name menu is in ☰)', top.views === 'front' && top.pill.y <= 12 && top.pill.r <= top.undo.x && !top.name, JSON.stringify(top));
@@ -166,7 +166,7 @@ const SEEN = `(sel) => { const e = document.querySelector(sel); if (!e) return f
     // 넣기
     await p.tap('#dsQuick [data-dq="add-open"]'); await p.waitForTimeout(250);
     const row = await p.evaluate(() => { const bar = document.getElementById('dsQuick').getBoundingClientRect(); return { k: [...document.querySelectorAll('#dsQuick [data-dq]')].filter((b) => { const r = b.getBoundingClientRect(); return r.width > 0 && r.left >= bar.left - 1 && r.right <= bar.right + 1; }).map((b) => b.dataset.k || b.dataset.dq).join(), h: Math.round(bar.height), r: Math.round(bar.right) }; });
-    ok('＋ 넣기 opens the kinds in one row (가로판 · 세로판 · 정면판 · 막대 · LED · ✕)', row.k === 'hp,vp,fp,bar,led,add-close' && row.h <= 60 && row.r <= (await rect(p, '#btnSheet')).x && !(await seen(p, '#btnTool')), JSON.stringify(row));
+    ok('＋ 넣기 opens the kinds in two rows of four at 360px (가로판 · 세로판 · 정면판 · 막대 / LED · 내 부품 · ✕)', row.k === 'hp,vp,fp,bar,led,mp,add-close' && row.h <= 110 && row.r <= (await rect(p, '#btnSheet')).x && !(await seen(p, '#btnTool')), JSON.stringify(row));
     const n0 = await p.evaluate(() => App.design.current().parts.length);
     await p.tap('#dsQuick [data-k="hp"]'); await p.waitForTimeout(500);
     const part = { n: await p.evaluate(() => App.design.current().parts.length), sel: await p.evaluate(() => !!App.designUI.selected()), state: await p.evaluate(() => document.getElementById('dsQuick').dataset.state), q: await p.evaluate(() => [...document.querySelectorAll('#dsQuick .ds-q-main [data-dq]')].filter((b) => b.getBoundingClientRect().width > 0).map((b) => b.dataset.dq).join()), bar: await rect(p, '#dsQuick') };

@@ -20,8 +20,13 @@
 
   /** 틀만 보기(틀 도면)가 켜져 있고 이 설계에 속 틀이 있는지 (아트월·게이트: build의 frame) */
   const frameOn = (el, B) => !!(App.current && App.current.designFrame === true && el && el.kind !== 'model' && (B || D().build(el)).frame);
-  /** 지금 화면에 보이는 부재만 고르는 조건 (문짝 떼기 · 틀만 보기). 다 보이면 null */
-  const visNow = (el) => { const noDoors = !!(App.current && App.current.designDoors === false), fr = frameOn(el); return noDoors || fr ? (q) => (!noDoors || !q.door) && (!fr || q.fr || q.wire) : null; };
+  /** 지금 화면에 보이는 부재만 고르는 조건 (문짝 떼기 · 틀만 보기 · 숨긴 부재). 다 보이면 null.
+      pick: 눌러 고르는 자리면 잠근 부재도 뺌 (3.20 — 잠근 부재는 지나쳐 뒤 부재나 빈 곳으로) */
+  const visNow = (el, pick = false) => {
+    const noDoors = !!(App.current && App.current.designDoors === false), fr = frameOn(el), ps = el && el.kind !== 'model' ? D().build(el).parts : [];
+    const hide = ps.some((q) => q.hide), lock = pick && ps.some((q) => q.lock);
+    return noDoors || fr || hide || lock ? (q) => (!noDoors || !q.door) && (!fr || q.fr || q.wire) && !q.hide && (!lock || !q.lock) : null;
+  };
   /** 종이 배치. 돌려주는 값: { B(부재), G(그림 사이), views: { front, top, side, iso }, rect(전체 범위) } */
   let tapDims = [];   // 화면에 그린 고른 부재 치수 글자 자리
   /* 화면에 그린 치수 글자의 자리 (3.18): 고른 부재의 화살표·돌리기 점이 글자를 덮지 않게 비켜 놓을 때 씀.
@@ -560,7 +565,8 @@
         });
       };
       const fr = L.frameMode; // 틀만 보기: 마감·바탕판을 빼고 틀(fr)과 벽 윤곽만
-      const vis = o.doors === false || fr ? (q) => (o.doors !== false || !q.door) && (!fr || q.fr || q.wire) : null; // 문짝을 떼고 속을 봄
+      const hid = !!o.hideHidden && L.B.parts.some((q) => q.hide); // 화면에서 숨긴 부재 (3.20) — PDF·그림 저장은 다 그림
+      const vis = o.doors === false || fr || hid ? (q) => (o.doors !== false || !q.door) && (!fr || q.fr || q.wire) && (!hid || !q.hide) : null; // 문짝을 떼고 속을 봄
       const holed = []; // 종이에 구멍 번호표를 붙일 판 (3.17): 윤곽이 그 그림을 마주 보는 곧은 판
       ORTHO.filter(on).forEach((k) => {
         const shapes = orthoShapes(L, k, vis);
@@ -763,7 +769,7 @@
     const msel = App.designUI && App.designUI.measureSel ? App.designUI.measureSel() : null;
     const many = App.designUI && App.designUI.picked ? App.designUI.picked() : []; // 함께 고른 것 (3.18)
     labRec = [];
-    const L = drawSheet(ctx, el, { px, sel, selSet: many.length > 1 ? new Set(many) : null, msel, view, caption: view === 'all', hidden: App.current.designHidden !== false, dims: App.current.designDims !== false, doors: App.current.designDoors !== false });
+    const L = drawSheet(ctx, el, { px, sel, selSet: many.length > 1 ? new Set(many) : null, msel, view, caption: view === 'all', hidden: App.current.designHidden !== false, dims: App.current.designDims !== false, doors: App.current.designDoors !== false, hideHidden: true });
     // 묶음 (3.19): 고른 것이 묶음 하나면 둘레에 점선 네모 (그림마다) — 하나로 움직인다는 표시
     const gbox = many.length > 1 && App.designUI.pickGroup && App.designUI.pickGroup() ? App.designUI.pickBox() : null;
     if (gbox) (view === 'all' ? ORTHO : ORTHO.includes(view) ? [view] : []).forEach((vw) => {
@@ -905,10 +911,10 @@
   /** 종이 좌표의 점이 어느 그림의 어느 부재 위인지. only: 볼 그림 ('all'이면 세 그림 중 들어간 곳, 'iso'면 입체도의 보이는 면).
       near: 부재 밖이어도 이만큼(mm) 안이면 가장 가까운 부재 (얇은 판·막대를 손가락으로).
       돌려주는 값: { view, part, at: [a, b](그 그림의 두 축 값, 부재 좌표; 입체도는 null) } 또는 { view, part: null, at } 또는 null */
-  function hit(el, pt, pad = 0, only = viewNow(), near = 0) {
+  function hit(el, pt, pad = 0, only = viewNow(), near = 0, pickOnly = false) {
     if (!el || el.kind === 'model' || only === 'asm') return null; // 조립도는 보기만 (부재는 다른 그림에서 고름)
     const L = layout(el), V = L.views, m = L.min;
-    const vis = visNow(el);
+    const vis = visNow(el, pickOnly); // 고르는 자리면 잠근 부재는 지나침 (3.20)
     const inside = (v) => pt.x >= v.x - pad && pt.x <= v.x + v.w + pad && pt.y >= v.y - pad && pt.y <= v.y + v.h + pad;
     // 앞에 있는 것부터: 그 안이거나 둘레가 가까우면 (앞 문짝 안을 누르면 문짝, 뒤판 위에서 선반 가까이를 누르면 선반)
     const pick = (list) => {
@@ -925,10 +931,10 @@
     return { view, part: pick(orthoShapes(L, view, vis)), at };
   }
   /** 점 아래에 겹쳐 있는 부재들 (앞에 있는 것부터) — 같은 자리를 다시 눌러 뒤 부재를 고를 때 */
-  function hitAll(el, pt, only = viewNow(), near = 0) {
+  function hitAll(el, pt, only = viewNow(), near = 0, pickOnly = false) {
     if (!el || el.kind === 'model' || only === 'asm') return [];
     const L = layout(el), V = L.views;
-    const vis = visNow(el);
+    const vis = visNow(el, pickOnly);
     const inside = (v) => pt.x >= v.x - near && pt.x <= v.x + v.w + near && pt.y >= v.y - near && pt.y <= v.y + v.h + near;
     const view = (only === 'all' || !ORTHO.includes(only) ? ORTHO : [only]).find((k) => inside(V[k]));
     if (!view) return [];

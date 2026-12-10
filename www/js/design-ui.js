@@ -213,6 +213,411 @@
     const map = new Map();
     return list.map((q) => { if (!q.gp) return q; if (!map.has(q.gp)) map.set(q.gp, newGp()); return { ...q, gp: map.get(q.gp) }; });
   }
+  /* ── 잠금·숨김 (3.20): lock = 화면에서 눌러도 안 골라짐 (지나쳐 뒤 부재나 빈 곳 — 끌면 화면이 움직임) · hide = 화면 2D·3D에서 안 보임.
+     PDF·DXF·부재표·재단 배치도에는 그대로 다 들어감. 직접 넣은 부재만, 묶음은 통째로. 풀기·보이기는 위쪽의 ‘잠금·숨김’ 단추 ── */
+  const offLimits = (q) => !!(q && (q.lock || q.hide)); // 고를 수 없는 부재
+  /** 편집 칸 위쪽의 한 줄: 숨기기 · 이것만 보기 · 잠그기 */
+  const lhActs = () => `<div class="ds-lh-acts" role="group" aria-label="숨기기·잠그기"><button type="button" class="btn btn-sm" data-act="ds-lh-hide" title="화면에서 감추기 — PDF·부재표에는 그대로 (Ctrl+Shift+H)">숨기기</button><button type="button" class="btn btn-sm" data-act="ds-lh-iso" title="이것만 남기고 직접 넣은 다른 부재를 모두 숨기기">이것만 보기</button><button type="button" class="btn btn-sm" data-act="ds-lh-lock" title="눌러도 안 골라지게 — 끌면 화면이 움직임 (Ctrl+Shift+L)">잠그기</button></div>`;
+  const lhCount = (el) => { let lock = 0, hide = 0; (el ? userParts(el) : []).forEach((q) => { if (q.lock) lock++; if (q.hide) hide++; }); return { lock, hide }; };
+  const lhName = (el, ids) => (ids.length === 1 ? `‘${(userParts(el).find((q) => q.id === ids[0]) || {}).n || '부재'}’` : `부재 ${ids.length}개`);
+  /** 을/를: 끝 글자에 받침이 있으면 ‘을’ (따옴표·괄호는 건너뜀, 한글이 아니면 ‘를’) */
+  const eul = (w) => { const t = String(w).replace(/[’'"」)\]\s]+$/, ''), c = t.charCodeAt(t.length - 1); return c >= 0xac00 && c <= 0xd7a3 && (c - 0xac00) % 28 ? '을' : '를'; };
+  /** 고른 것을 잠그거나 숨김 (kind: 'lock' | 'hide') — 묶음은 통째로, 그다음엔 고르기를 풂 */
+  function lockHide(kind) {
+    const el = cur();
+    if (!el || el.kind === 'model') return 0;
+    const now = pickedIds(el), own = now.filter((id) => userParts(el).some((q) => q.id === id));
+    if (!own.length) { App.ui.toast(now.length ? '값으로 만든 부재는 잠그거나 숨길 수 없습니다 — ‘부재로 풀기’ 한 뒤 하세요.' : `${kind === 'lock' ? '잠글' : '숨길'} 부재를 먼저 고르세요.`); return 0; }
+    const ids = [...new Set(own.flatMap((id) => unitOf(el, id)))], set = new Set(ids), nm = lhName(el, ids);
+    patch(el, `${nm} ${kind === 'lock' ? '잠그기' : '숨기기'}`, { parts: userParts(el).map((q) => (set.has(q.id) ? { ...q, [kind]: true } : q)) }, true);
+    pick = []; sel = null; pickMode = false; vsel = null; hsel = null; formKey = ''; quickKey = ''; cell = null; cellKind = '';
+    refreshPanes(); syncBar(); render();
+    const c = lhCount(cur());
+    App.ui.toast(kind === 'lock'
+      ? `${nm}${eul(nm)} 잠갔습니다 — 이제 ${App.pointerTouch ? '눌러도 안 골라지고, 끌면 화면이 움직입니다' : '클릭해도 안 골라집니다'}. 위쪽 주황 단추에서 풉니다.`
+      : `${nm}${eul(nm)} 숨겼습니다 — 위쪽 주황 단추에서 다시 보입니다. PDF·부재표에는 그대로 들어갑니다.`);
+    return ids.length;
+  }
+  /** 이것만 보기: 고른 것(묶음은 통째로)만 남기고 직접 넣은 다른 부재를 모두 숨김 — 고른 것은 그대로 골라 둠 */
+  function isolatePicked() {
+    const el = cur();
+    if (!el || el.kind === 'model') return 0;
+    const own = pickedIds(el).filter((id) => userParts(el).some((q) => q.id === id));
+    if (!own.length) { App.ui.toast('남길 부재를 먼저 고르세요 — 직접 넣은 부재만 숨길 수 있습니다.'); return 0; }
+    const keep = new Set(own.flatMap((id) => unitOf(el, id))), off = userParts(el).filter((q) => !keep.has(q.id) && !q.hide).map((q) => q.id);
+    if (!off.length) { App.ui.toast('숨길 다른 부재가 없습니다.'); return 0; }
+    const set = new Set(off);
+    patch(el, '이것만 보기', { parts: userParts(el).map((q) => (set.has(q.id) ? { ...q, hide: true } : q)) }, true);
+    quickKey = ''; formKey = ''; refreshPanes(); syncBar(); render();
+    App.ui.toast(`고른 것만 남기고 ${off.length}개를 숨겼습니다 — 위쪽 주황 단추에서 다시 보입니다.`);
+    return off.length;
+  }
+  /** 잠금·숨김 풀기. what: 'lock' | 'hide' | 'all', ids: 이 부재들만 (묶음은 통째로) — 없으면 모두 */
+  function lhRelease(what = 'all', ids = null) {
+    const el = cur();
+    if (!el || el.kind === 'model') return 0;
+    const keys = what === 'all' ? ['lock', 'hide'] : [what], only = ids ? new Set(ids.flatMap((id) => unitOf(el, id))) : null;
+    const hit = userParts(el).filter((q) => (!only || only.has(q.id)) && keys.some((k) => q[k]));
+    if (!hit.length) return 0;
+    const set = new Set(hit.map((q) => q.id));
+    const label = what === 'lock' ? '잠금 풀기' : what === 'hide' ? '다시 보이기' : '잠금·숨김 모두 풀기';
+    patch(el, label, { parts: userParts(el).map((q) => { if (!set.has(q.id)) return q; const o = { ...q }; keys.forEach((k) => delete o[k]); return o; }) }, true);
+    quickKey = ''; formKey = ''; refreshPanes(); syncBar(); render();
+    return hit.length;
+  }
+  let lockTipShown = false;
+  /** 잠근 부재를 눌렀을 때 한 번: 왜 안 골라지는지 */
+  function lockTip() {
+    if (lockTipShown) return;
+    lockTipShown = true;
+    const n = lhCount(cur()).lock;
+    App.ui.toast(App.pointerTouch ? `잠근 부재라 골라지지 않습니다 — 끌면 화면이 움직입니다. 위쪽 주황 단추를 눌러 풉니다.` : `잠근 부재라 골라지지 않습니다 — 위쪽 주황 단추에서 풉니다 (Ctrl+Shift+L).`);
+  }
+  /** 위쪽의 ‘잠금 N · 숨김 N’ 단추: 잠그거나 숨긴 부재가 있을 때만 */
+  function syncLh() {
+    const b = document.getElementById('btnDsLocks');
+    if (!b) return;
+    const el = isMode() ? cur() : null, c = lhCount(el && el.kind !== 'model' ? el : null), on = !!(c.lock || c.hide);
+    let moved = false;
+    if (b.hidden === on) { b.hidden = !on; moved = true; }
+    const t = on ? [c.lock ? `잠금 ${c.lock}` : '', c.hide ? `숨김 ${c.hide}` : ''].filter(Boolean).join(' · ') : '';
+    if (on && b.dataset.t !== t) { // 칸마다 아이콘·글·개수 (휴대폰은 글을 빼고 아이콘과 개수만)
+      b.dataset.t = t; b.setAttribute('aria-label', `${t} — 눌러서 풀기·다시 보이기`); moved = true;
+      b.querySelectorAll('[data-lhs]').forEach((g) => { const n = c[g.dataset.lhs] || 0; g.hidden = !n; g.querySelector('.ds-lh-n').textContent = String(n); });
+    }
+    // PC: 칩이 생기거나 길어지면 위쪽 버튼 줄이 길어짐 — 미리보기 창이 그 줄과 겹치지 않게 자리를 다시 잡음
+    if (moved && isMode() && !(App.ui.mobile && App.ui.mobile.matches)) previewSync();
+  }
+  /** 잠금·숨김 창: 잠그거나 숨긴 부재(묶음은 한 줄) — 줄마다 풀기·보이기, 아래에 모두 풀기 */
+  async function lhDialog() {
+    const el0 = cur();
+    if (!el0 || !lhCount(el0).lock && !lhCount(el0).hide) { App.ui.toast('잠그거나 숨긴 부재가 없습니다.'); return null; }
+    const rows = () => {
+      const el = cur(), seen = new Set(), out = [];
+      userParts(el).filter(offLimits).forEach((q) => {
+        if (seen.has(q.id)) return;
+        const u = unitOf(el, q.id).filter((id) => userParts(el).some((x) => x.id === id && offLimits(x)));
+        u.forEach((id) => seen.add(id));
+        const qs = userParts(el).filter((x) => u.includes(x.id)), lk = qs.some((x) => x.lock), hd = qs.some((x) => x.hide);
+        const sz = u.length > 1 ? `묶음 · 부재 ${u.length}개` : q.s === 'bar' ? `길이 ${fmt(D().lenOf(q))}` : `${fmt(q.w)} × ${fmt(q.d)} × ${fmt(q.h)}`;
+        out.push(`<div class="ds-lh-row" data-ids="${esc(u.join(','))}">
+            <span class="ds-lh-nm"><b>${esc(u.length > 1 ? `${q.n || '부재'} 외 ${u.length - 1}` : q.n || '부재')}</b><small>${esc(sz)} · ${[lk ? '잠금' : '', hd ? '숨김' : ''].filter(Boolean).join(' · ')}</small></span>
+            ${lk ? '<button type="button" class="btn" data-lh="lock" title="잠금 풀기 — 다시 눌러 고를 수 있게">풀기</button>' : ''}
+            ${hd ? '<button type="button" class="btn" data-lh="hide" title="화면에 다시 보이기">보이기</button>' : ''}
+          </div>`);
+      });
+      return out.join('');
+    };
+    const r = await App.ui.dialog({
+      title: '잠금·숨김',
+      html: `<div class="ds-lh">
+          <p class="props-meta">잠근 부재는 눌러도 안 골라지고 끌면 화면이 움직입니다. 숨긴 부재는 화면에서만 빠지고 PDF·부재표·재단에는 그대로 들어갑니다.</p>
+          <div class="ds-lh-list" id="dsLhList">${rows()}</div>
+        </div>`,
+      actions: [{ id: 'all', label: '모두 풀기' }, { id: 'close', label: '닫기', primary: true }],
+      onOpen(body) {
+        body.addEventListener('click', (e) => {
+          const b = e.target.closest('[data-lh]');
+          if (!b) return;
+          const row = b.closest('.ds-lh-row');
+          lhRelease(b.dataset.lh, row.dataset.ids.split(','));
+          const list = body.querySelector('#dsLhList'), html = rows();
+          if (!html) { const c = document.querySelector('#dialogFoot [data-id="close"]'); if (c) c.click(); return; }
+          list.innerHTML = html;
+        });
+      },
+    });
+    if (r.id === 'all') { const n = lhRelease('all'); if (n) App.ui.toast(`${n}개를 모두 풀었습니다 — 다시 보이고 고를 수 있습니다.`); return n; }
+    return 0;
+  }
+  let lhPending = null; // 숨김·잠금 고르기 창에서 누른 것 (창이 닫힌 뒤에 함)
+  /** 숨김·잠금 고르기 (함께 고른 것의 더보기): 숨기기 · 이것만 보기 · 잠그기 */
+  async function lhChooser() {
+    const el = cur(), own = el ? pickedIds(el).filter((id) => userParts(el).some((q) => q.id === id)) : [];
+    if (!own.length) { App.ui.toast('숨기거나 잠글 부재를 먼저 고르세요.'); return null; }
+    const ids = [...new Set(own.flatMap((id) => unitOf(el, id)))];
+    const r = await App.ui.dialog({
+      title: `숨김·잠금 — ${pickGroup(el, ids) ? '묶음' : '부재'} ${ids.length}개`,
+      html: `<div class="ds-lh-pick">
+          <button type="button" class="btn ds-lh-opt" data-id2="hide"><b>숨기기</b><small>화면에서 감춥니다 — 문짝·천판을 숨기고 속을 고칠 때. PDF·부재표에는 그대로</small></button>
+          <button type="button" class="btn ds-lh-opt" data-id2="iso"><b>이것만 보기</b><small>고른 것만 남기고 직접 넣은 다른 부재를 모두 숨깁니다</small></button>
+          <button type="button" class="btn ds-lh-opt" data-id2="lock"><b>잠그기</b><small>눌러도 안 골라지고 끌면 화면이 움직입니다 — 큰 판을 잘못 옮기지 않게</small></button>
+        </div>`,
+      actions: [{ id: 'close', label: '닫기' }],
+      onOpen(body) {
+        body.addEventListener('click', (e) => {
+          const b = e.target.closest('[data-id2]');
+          if (!b) return;
+          lhPending = b.dataset.id2;
+          const c = document.querySelector('#dialogFoot [data-id="close"]'); if (c) c.click();
+        });
+      },
+    });
+    const k = lhPending; lhPending = null;
+    if (!r || !k) return null;
+    return k === 'iso' ? isolatePicked() : lockHide(k);
+  }
+  /* ── 내 부품 (3.20): 고른 부재(묶음은 통째로)를 이름 붙여 이 기기에 모아 두고, 다른 설계에 그림을 보고 골라 넣음.
+     파일(.json)로 내보내고 가져와 휴대폰↔PC로 옮김. PC는 Ctrl+C · Ctrl+X · Ctrl+V (다른 설계로도) ── */
+  const MP_KEY = 'hjdm.myParts', CLIP_KEY = 'hjdm.clip', MP_MAX = 80, MP_PARTS = 400;
+  const lsGet = (k) => { try { return localStorage.getItem(k); } catch (_) { return null; } };
+  const lsSet = (k, v) => { try { localStorage.setItem(k, v); return true; } catch (_) { return false; } };
+  /** 고른 것 가운데 직접 넣은 부재 (묶음은 통째로) */
+  const ownUnits = (el) => { const own = el ? pickedIds(el).filter((id) => userParts(el).some((q) => q.id === id)) : []; return [...new Set(own.flatMap((id) => unitOf(el, id)))]; };
+  /** 저장·복사할 모양: 잠금·숨김 표시는 떼고, 가장 왼쪽·앞·아래 모서리가 (0, 0, 0)이 되게. lo: 원래 자리 */
+  function packParts(el, ids) {
+    const set = new Set(ids), sp = spanOfIds(el, ids);
+    const list = userParts(el).filter((q) => set.has(q.id)).map((q) => { const c = JSON.parse(JSON.stringify(q)); delete c.lock; delete c.hide; return c; });
+    if (!list.length || !sp) return null;
+    const sh = sp.lo.map((v) => -v);
+    return { parts: list.map((q) => ({ ...q, ...moved(q, sh) })), size: sp.hi.map((v, k) => r1(v - sp.lo[k])), lo: sp.lo.map(r1) };
+  }
+  /** 파일·붙여넣기로 들어온 부재: 부재로 읽히는 것만 · 400개까지 */
+  const okParts = (a) => Array.isArray(a) && a.length > 0 && a.length <= MP_PARTS && a.every((q, i) => !!q && typeof q === 'object' && !Array.isArray(q) && !!D().cleanPart(q, i));
+  const mpShape = (e) => !!e && typeof e === 'object' && typeof e.id === 'string' && typeof e.n === 'string' && Array.isArray(e.parts) && e.parts.length > 0 && e.parts.length <= MP_PARTS;
+  function mpList() { try { const a = JSON.parse(lsGet(MP_KEY) || '[]'); return Array.isArray(a) ? a.filter(mpShape) : []; } catch (_) { return []; } }
+  function mpStore(list) {
+    if (lsSet(MP_KEY, JSON.stringify(list))) return true;
+    App.ui.toast('이 기기의 저장 자리가 모자랍니다 — 안 쓰는 내 부품을 지우거나, 파일로 내보낸 뒤 지우세요.');
+    return false;
+  }
+  const mpId = () => `mp${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  /** 같은 이름이 있으면 뒤에 (2), (3)… */
+  const freeName = (list, n) => { const base = String(n || '').trim().slice(0, 30) || '내 부품'; if (!list.some((e) => e.n === base)) return base; for (let i = 2; i < 999; i++) { const t = `${base.slice(0, 25)} (${i})`; if (!list.some((e) => e.n === t)) return t; } return base; };
+  const mpSize = (z) => (Array.isArray(z) ? z.map((v) => fmt(v)).join(' × ') : '');
+  /** 내 부품 그림: 입체도(2D)를 캔버스에 작게 (3D를 못 쓰는 기기에서도) */
+  function mpThumb(cv, parts, key = 'x') {
+    if (!cv) return;
+    const el = { id: `mp:${key}`, kind: 'free', name: '', p: {}, parts };
+    const dpr = Math.min(2, window.devicePixelRatio || 1), w = cv.clientWidth || cv.width, h = cv.clientHeight || cv.height;
+    cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+    const ctx = cv.getContext('2d');
+    try {
+      const L = DD().layout(el), V = L.views.iso, k = Math.min((w - 12) / V.w, (h - 12) / V.h);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, h);
+      ctx.translate((w - V.w * k) / 2, (h - V.h * k) / 2); ctx.scale(k, k); ctx.translate(-V.x, -V.y);
+      DD().drawSheet(ctx, el, { px: 1 / k, view: 'iso', dims: false, caption: false, doors: true });
+    } catch (_) { /* 그림을 못 그려도 이름·크기로 고름 */ }
+  }
+  /** 부재들을 지금 설계에 넣음 (새 id, 묶음은 새 묶음). at: 놓을 자리(가장 왼쪽·앞·아래 모서리) — 없으면 지금 부재들 오른쪽 바닥에 200 띄워.
+   *  asOne: 낱개 여럿을 한 묶음으로 (내 부품 넣기). 붙여넣기는 원래 모양 그대로 (낱개는 낱개로) */
+  function insertParts(el, parts, label, at = null, asOne = true) {
+    const made = regroup(parts.map((q) => { const c = JSON.parse(JSON.stringify(q)); delete c.lock; delete c.hide; return { ...c, id: uid() }; }));
+    if (asOne && made.length > 1 && !made.some((q) => q.gp)) { const g = newGp(); made.forEach((q) => { q.gp = g; }); }
+    let base = at;
+    if (!base) {
+      const B = D().build(el), sp = B.parts.length ? spanOfIds(el, B.parts.map((q) => q.id)) : null;
+      base = sp ? [r1(sp.hi[0] + 200), r1(sp.lo[1]), 0] : [0, 0, 0];
+    }
+    const out = made.map((q) => ({ ...q, ...moved(q, base) }));
+    patch(el, label, { parts: [...userParts(el), ...out] }, true);
+    pickMode = false;
+    if (out.length > 1) setPicks(out.map((q) => q.id)); else selectOne(out[0].id);
+    setTimeout(() => { if (isMode() && !(App.design3d && App.design3d.active())) fit(); }, 0); // 넣은 것까지 한 화면에
+    return out;
+  }
+  /** 고른 것을 내 부품에 저장 (이름을 물어봄) */
+  async function mpSaveDialog() {
+    const el = cur();
+    if (!el || el.kind === 'model') return null;
+    const ids = ownUnits(el);
+    if (!ids.length) { App.ui.toast(pickedIds(el).length ? '값으로 만든 부재는 저장할 수 없습니다 — ‘부재로 풀기’ 한 뒤 고르세요.' : '저장할 부재를 먼저 고르세요.'); return null; }
+    if (ids.length > MP_PARTS) { App.ui.toast(`한 번에 ${MP_PARTS}개까지 저장합니다.`); return null; }
+    if (mpList().length >= MP_MAX) { App.ui.toast(`내 부품은 ${MP_MAX}개까지입니다 — 안 쓰는 것을 지우고 저장하세요.`); return null; }
+    const pk = packParts(el, ids);
+    if (!pk) return null;
+    const first = userParts(el).find((q) => q.id === ids[0]) || {}, def = ids.length === 1 ? first.n || '부재' : `${first.n || '부재'} 외 ${ids.length - 1}개`;
+    const r = await App.ui.dialog({
+      title: '내 부품에 저장',
+      html: `<div class="ds-mp-save">
+          <canvas class="ds-mp-shot" id="dsMpShot" width="240" height="150" aria-hidden="true"></canvas>
+          <div class="field"><label class="field-label" for="dsMpName">이름</label><div class="field-box"><input id="dsMpName" type="text" maxlength="30" value="${esc(def)}" autocomplete="off"></div></div>
+          <p class="props-meta">${pickGroup(el, ids) ? '묶음' : '부재'} ${ids.length}개 · ${esc(mpSize(pk.size))} mm — 이 기기에 저장되어 다른 설계에서도 <b>＋ 넣기 → 내 부품</b>으로 넣습니다. 다른 기기로는 내 부품 창의 <b>파일로 내보내기</b>로 옮깁니다.</p>
+        </div>`,
+      actions: [{ id: 'cancel', label: '취소' }, { id: 'ok', label: '저장', primary: true }],
+      onOpen(body) {
+        mpThumb(body.querySelector('#dsMpShot'), pk.parts, 'save');
+        const i = body.querySelector('#dsMpName');
+        if (i && !(App.ui.mobile && App.ui.mobile.matches)) { i.focus(); i.select(); }
+      },
+    });
+    if (!r || r.id !== 'ok') return null;
+    const now = mpList(), inp = r.body && r.body.querySelector('#dsMpName');
+    const item = { id: mpId(), n: freeName(now, inp ? inp.value : def), at: Date.now(), size: pk.size, parts: pk.parts };
+    if (!mpStore([item, ...now])) return null;
+    App.ui.toast(`‘${item.n}’${eul(item.n)} 내 부품에 저장했습니다 — 다른 설계에서 ＋ 넣기 → 내 부품.`);
+    return item;
+  }
+  /** 내 부품 하나를 지금 설계에 넣음 */
+  function mpInsert(id) {
+    const el = cur(), e = mpList().find((x) => x.id === id);
+    if (!el || el.kind === 'model' || !e) return null;
+    if (!okParts(e.parts)) { App.ui.toast('이 내 부품은 읽을 수 없습니다 — 지우고 다시 저장하세요.'); return null; }
+    const out = insertParts(el, e.parts, `‘${e.n}’ 넣기`);
+    App.ui.toast(`‘${e.n}’${eul(e.n)} 넣었습니다 — ${App.pointerTouch ? '끌어서' : '끌거나 화살표 글쇠로'} 자리를 잡으세요.`);
+    return out;
+  }
+  /** 파일로 내보내기 (모두) */
+  function mpExport() {
+    const list = mpList();
+    if (!list.length) { App.ui.toast('내보낼 내 부품이 없습니다.'); return null; }
+    const name = `내부품-${App.exporter.stamp()}.json`;
+    const how = App.exporter.download(name, JSON.stringify({ type: 'hjdm-myparts', v: 1, at: Date.now(), items: list }), 'application/json');
+    App.exporter.saved(how, `‘${name}’을 저장했습니다 — 다른 기기의 내 부품 창에서 ‘파일 가져오기’로 넣습니다.`);
+    return name;
+  }
+  /** 가져오기: 내보낸 파일의 글을 읽어 합침 (같은 것은 건너뜀, 이름이 겹치면 (2)…) — 돌려주는 값: 더한 개수 */
+  function mpMerge(text) {
+    let data = null;
+    try { data = JSON.parse(text); } catch (_) { data = null; }
+    const items = data && data.type === 'hjdm-myparts' && Array.isArray(data.items) ? data.items : null;
+    if (!items) { App.ui.toast('내 부품 파일이 아닙니다 — 이 앱의 ‘파일로 내보내기’로 만든 .json 파일을 고르세요.'); return 0; }
+    const list = mpList(), sig = (e) => JSON.stringify(e.parts);
+    let add = 0, same = 0, bad = 0, full = 0;
+    items.forEach((e) => {
+      if (!mpShape(e) || !okParts(e.parts)) { bad++; return; }
+      if (list.some((x) => sig(x) === sig(e))) { same++; return; }
+      if (list.length >= MP_MAX) { full++; return; }
+      const n = freeName(list, e.n), z = Array.isArray(e.size) && e.size.length === 3 ? e.size.map((v) => r1(+v || 0)) : [0, 0, 0];
+      list.push({ id: list.some((x) => x.id === e.id) || !/^[\w-]{1,40}$/.test(e.id) ? mpId() : e.id, n, at: Number.isFinite(+e.at) ? +e.at : Date.now(), size: z, parts: e.parts });
+      add++;
+    });
+    if (add && !mpStore(list)) return 0;
+    const more = [same ? `이미 있는 ${same}개는 건너뜀` : '', bad ? `읽을 수 없는 ${bad}개는 뺌` : '', full ? `${MP_MAX}개가 넘어 ${full}개는 못 넣음` : ''].filter(Boolean).join(' · ');
+    App.ui.toast(add ? `내 부품 ${add}개를 가져왔습니다${more ? ` (${more})` : ''}.` : `가져온 것이 없습니다${more ? ` — ${more}` : ''}.`);
+    return add;
+  }
+  function mpImport() {
+    return new Promise((resolve) => {
+      const input = document.createElement('input');
+      input.type = 'file'; input.hidden = true; input.accept = '.json,application/json'; input.id = 'dsMpFile';
+      const old = document.getElementById('dsMpFile');
+      if (old) old.remove();
+      document.body.appendChild(input);
+      let done = false;
+      const finish = (v) => { if (done) return; done = true; input.remove(); resolve(v); };
+      input.onchange = () => {
+        const f = input.files && input.files[0];
+        if (!f) return finish(0);
+        if (f.size > 8 * 1024 * 1024) { App.ui.toast('파일이 너무 큽니다.'); return finish(0); }
+        const rd = new FileReader();
+        rd.onload = () => finish(mpMerge(String(rd.result || '')));
+        rd.onerror = () => { App.ui.toast('파일을 읽지 못했습니다.'); finish(0); };
+        rd.readAsText(f);
+      };
+      input.oncancel = () => finish(0);
+      input.click();
+    });
+  }
+  /** 내 부품 창: 그림을 누르면 지금 설계에 넣음 · 이름 고치기·지우기 · 파일로 내보내기·가져오기 */
+  let mpPending = null;
+  async function mpDialog() {
+    const el0 = cur();
+    if (!el0 || el0.kind === 'model') { App.ui.toast('설계물을 먼저 만드세요 — 내 부품은 설계물 안에 넣습니다.'); return null; }
+    mpPending = null;
+    const card = (e) => `<div class="ds-mp-card" data-mp="${esc(e.id)}">
+        <button type="button" class="ds-mp-pick" data-mpi="${esc(e.id)}" title="‘${esc(e.n)}’ 넣기"><canvas class="ds-mp-thumb" width="160" height="110" aria-hidden="true"></canvas><b class="ds-mp-n">${esc(e.n)}</b><small>${esc(mpSize(e.size))} · ${e.parts.length}개</small></button>
+        <div class="ds-mp-edit"><input type="text" class="ds-mp-in" maxlength="30" value="${esc(e.n)}" aria-label="‘${esc(e.n)}’ 이름"><button type="button" class="btn btn-sm btn-danger" data-mpdel="${esc(e.id)}">지우기</button></div>
+      </div>`;
+    const empty = '<p class="ds-mp-empty">아직 저장한 것이 없습니다. 부재(서랍 한 벌 같은 묶음도)를 고르고 <b>편집 → 내 부품에 저장</b>을 누르면 여기 모입니다 — 여럿을 골랐으면 더보기의 <b>부품 저장</b>. 다른 기기에서 내보낸 파일은 아래 <b>파일 가져오기</b>로 넣습니다.</p>';
+    const paint = (body) => {
+      const list = mpList(), box = body.querySelector('.ds-mp-list');
+      box.innerHTML = list.length ? `<div class="ds-mp-grid">${list.map(card).join('')}</div>` : empty;
+      list.forEach((e) => { const c = box.querySelector(`[data-mp="${e.id}"] canvas`); if (c) mpThumb(c, e.parts, e.id); });
+      const n = body.querySelector('.ds-mp-count');
+      if (n) n.textContent = list.length ? `${list.length}개 · ${MP_MAX}개까지` : '';
+      body.querySelector('[data-mpt="edit"]').hidden = !list.length;
+      body.querySelector('[data-mpt="export"]').hidden = !list.length;
+      if (!list.length) body.querySelector('.ds-mp').classList.remove('is-edit');
+    };
+    const r = await App.ui.dialog({
+      title: '내 부품',
+      html: `<div class="ds-mp">
+          <div class="ds-mp-head"><span class="ds-mp-count"></span><span class="ds-mp-hint">그림을 누르면 지금 설계에 넣습니다</span></div>
+          <div class="ds-mp-list"></div>
+          <div class="btn-row ds-mp-tools">
+            <button type="button" class="btn btn-sm" data-mpt="edit" aria-pressed="false">이름 고치기·지우기</button>
+            <button type="button" class="btn btn-sm" data-mpt="export">파일로 내보내기</button>
+            <button type="button" class="btn btn-sm" data-mpt="import">파일 가져오기</button>
+          </div>
+        </div>`,
+      actions: [{ id: 'close', label: '닫기', primary: true }],
+      onOpen(body) {
+        const root = body.querySelector('.ds-mp');
+        paint(body);
+        body.addEventListener('click', async (ev) => {
+          const pickB = ev.target.closest('[data-mpi]');
+          if (pickB && !root.classList.contains('is-edit')) {
+            mpPending = pickB.dataset.mpi;
+            const c = document.querySelector('#dialogFoot [data-id="close"]'); if (c) c.click();
+            return;
+          }
+          const del = ev.target.closest('[data-mpdel]');
+          if (del) {
+            if (del.dataset.armed !== '1') { del.dataset.armed = '1'; del.textContent = '정말 지우기'; return; }
+            const id = del.dataset.mpdel, rest = mpList().filter((x) => x.id !== id);
+            if (mpStore(rest)) { const cd = del.closest('.ds-mp-card'); if (cd) cd.remove(); if (!rest.length) paint(body); else { const n = body.querySelector('.ds-mp-count'); if (n) n.textContent = `${rest.length}개 · ${MP_MAX}개까지`; } }
+            return;
+          }
+          const t = ev.target.closest('[data-mpt]');
+          if (!t) return;
+          if (t.dataset.mpt === 'edit') { const on = !root.classList.contains('is-edit'); root.classList.toggle('is-edit', on); t.setAttribute('aria-pressed', String(on)); t.textContent = on ? '다 고침' : '이름 고치기·지우기'; }
+          else if (t.dataset.mpt === 'export') mpExport();
+          else if (t.dataset.mpt === 'import') { if (await mpImport()) paint(body); }
+        });
+        body.addEventListener('change', (ev) => {
+          const inp = ev.target.closest('.ds-mp-in');
+          if (!inp) return;
+          const cd = inp.closest('[data-mp]'), id = cd && cd.dataset.mp, list = mpList(), e = list.find((x) => x.id === id);
+          if (!e) return;
+          const n = freeName(list.filter((x) => x.id !== id), inp.value);
+          if (n === e.n) { inp.value = n; return; }
+          e.n = n;
+          if (mpStore(list)) { inp.value = n; const b = cd.querySelector('.ds-mp-n'); if (b) b.textContent = n; }
+        });
+      },
+    });
+    const id = mpPending; mpPending = null;
+    if (!r || !id) return null;
+    return mpInsert(id);
+  }
+  /** PC 복사·잘라내기 (Ctrl+C · Ctrl+X): 이 기기 안의 다른 설계로도 붙여 넣음 */
+  let pasteAt = 0; const pasteN = new Map(); // 지금 복사한 것을 설계마다 몇 번 붙였는지
+  function copyParts(cut = false) {
+    const el = cur();
+    if (!el || el.kind === 'model') return 0;
+    const ids = ownUnits(el);
+    if (!ids.length) { App.ui.toast(pickedIds(el).length ? '값으로 만든 부재는 복사할 수 없습니다 — ‘부재로 풀기’ 한 뒤 고르세요.' : `${cut ? '잘라 낼' : '복사할'} 부재를 먼저 고르세요.`); return 0; }
+    const pk = packParts(el, ids), nm = lhName(el, ids);
+    if (!pk || !lsSet(CLIP_KEY, JSON.stringify({ at: Date.now(), src: el.id, cut: !!cut, lo: pk.lo, size: pk.size, parts: pk.parts }))) { App.ui.toast('복사하지 못했습니다 — 이 기기의 저장 자리를 확인하세요.'); return 0; }
+    pasteAt = 0;
+    if (cut) {
+      const set = new Set(ids);
+      patch(el, `${nm} 잘라내기`, { parts: normGroups(userParts(el).filter((q) => !set.has(q.id))) }, true);
+      pick = []; sel = null; pickMode = false; vsel = null; hsel = null; formKey = ''; quickKey = '';
+      refreshPanes(); render();
+    }
+    App.ui.toast(`${nm}${eul(nm)} ${cut ? '잘라 냈습니다' : '복사했습니다'} — Ctrl+V로 붙여 넣습니다 (다른 설계에도).`);
+    return ids.length;
+  }
+  /** 붙여넣기 (Ctrl+V): 다른 설계면 처음엔 같은 자리, 복사한 설계면 복제처럼 옆·위로 — 붙일 때마다 한 칸씩 더 (잘라 낸 것은 처음엔 제자리) */
+  function pasteParts() {
+    const el = cur();
+    if (!el || el.kind === 'model') return null;
+    let c = null;
+    try { c = JSON.parse(lsGet(CLIP_KEY) || 'null'); } catch (_) { c = null; }
+    if (!c || !Array.isArray(c.lo) || !okParts(c.parts)) { App.ui.toast('붙여 넣을 부재가 없습니다 — 부재를 고르고 Ctrl+C로 복사하세요.'); return null; }
+    if (pasteAt !== c.at) { pasteAt = c.at; pasteN.clear(); }
+    const n0 = (pasteN.get(el.id) || 0) + 1;
+    pasteN.set(el.id, n0);
+    const at = [0, 1, 2].map((i) => r1(+c.lo[i] || 0)), k = c.src === el.id && !c.cut ? n0 : n0 - 1;
+    if (k > 0 && Array.isArray(c.size)) {
+      const { ha, hs, va, vs } = axesOf(viewNow()), w = +c.size[ha] || 0, h = +c.size[va] || 0;
+      if (w <= h) at[ha] = r1(at[ha] + (w + 50) * (hs || 1) * k); else at[va] = r1(at[va] + (h + 250) * (vs || 1) * k);
+    }
+    const n = c.parts.length === 1 ? `‘${String(c.parts[0].n || '부재').slice(0, 30)}’` : `부재 ${c.parts.length}개`;
+    return insertParts(el, c.parts, `${n} 붙여넣기`, at, false);
+  }
   let groupTipShown = false, drillTipShown = false;
   /** 그냥 누름 (2D·3D 공통): 묶인 부재면 묶음 전체를 — 이미 그 묶음 안의 부재 하나를 골라 들어가 있으면 그 부재만 */
   function tapPart(id) {
@@ -222,8 +627,12 @@
     if (u.length > 1 && !inside) { setPicks(lastAs(u, id)); groupTip(); return id; }
     return selectOne(id);
   }
-  /** 부재 하나만 고름 (함께 고른 것은 풂) */
-  function selectOne(id) { pick = []; sel = id; formKey = ''; quickKey = ''; refreshPanes(); render(); return id; }
+  /** 부재 하나만 고름 (함께 고른 것은 풂). 잠그거나 숨긴 부재는 못 고름 (3.20) */
+  function selectOne(id) {
+    const el = cur();
+    if (id != null && el && offLimits(userParts(el).find((q) => q.id === id))) id = null;
+    pick = []; sel = id; formKey = ''; quickKey = ''; refreshPanes(); render(); return id;
+  }
   /** 함께 고른 것 가운데 하나를 그냥 누름: 그 부재가 든 묶음으로, 지금 고른 것이 바로 그 묶음이면 그 부재 하나만 */
   function reducePick(id) {
     const el = cur();
@@ -241,7 +650,7 @@
   }
   /** 고른 것을 통째로 바꿈: 둘 이상이면 함께 고르기, 하나면 보통 고르기, 없으면 풂 (직접 넣은 부재만) */
   function setPicks(ids) {
-    const el = cur(), has = new Set(el ? userParts(el).map((q) => q.id) : []), ok = [...new Set(ids)].filter((id) => has.has(id));
+    const el = cur(), has = new Set(el ? userParts(el).filter((q) => !offLimits(q)).map((q) => q.id) : []), ok = [...new Set(ids)].filter((id) => has.has(id)); // 잠그거나 숨긴 부재는 빼고 (3.20)
     pick = ok.length > 1 ? ok : [];
     sel = ok.length ? ok[ok.length - 1] : null;
     if (!ok.length) pickMode = false;
@@ -260,8 +669,8 @@
   function pickAll() {
     const el = cur();
     if (!el || el.kind === 'model') return 0;
-    const ids = userParts(el).map((q) => q.id);
-    if (!ids.length) { App.ui.toast('직접 넣은 부재가 없습니다 — 값으로 만든 설계는 ‘부재로 풀기’ 한 뒤 고르세요.'); return 0; }
+    const ids = userParts(el).filter((q) => !offLimits(q)).map((q) => q.id); // 잠그거나 숨긴 부재는 빼고 (3.20)
+    if (!ids.length) { App.ui.toast(userParts(el).length ? '모두 잠겼거나 숨겨져 있습니다 — 위쪽 주황 단추에서 푸세요.' : '직접 넣은 부재가 없습니다 — 값으로 만든 설계는 ‘부재로 풀기’ 한 뒤 고르세요.'); return 0; }
     return setPicks(ids);
   }
   /** 부재들이 차지하는 범위 { lo: [x, y, z], hi } (없으면 null) */
@@ -488,6 +897,7 @@
     if (frm) { frm.setAttribute('aria-pressed', String(App.current.designFrame === true)); frm.hidden = !(el && el.kind !== 'model' && D().build(el).frame); }
     const v = viewNow();
     document.querySelectorAll('#dsViews [data-dview]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.dview === v)));
+    syncLh(); // 잠금·숨김 단추 (3.20)
     syncEmpty();
   }
   function refreshPanes() {
@@ -759,11 +1169,11 @@
         ${nb(0, -1, '← 왼쪽', '왼쪽으로')}${nb(0, 1, '오른쪽 →', '오른쪽으로')}${nb(1, -1, '앞으로', '앞으로')}${nb(1, 1, '뒤로', '뒤로')}${nb(2, -1, '↓ 아래', '아래로')}${nb(2, 1, '위 ↑', '위로')}
         <button type="button" class="btn ds-nudge-step" data-act="ds-part-step" title="한 번에 옮기는 거리 (누르면 바뀜)">${step}mm</button>
       </div>`;
-    return `${head}
+    return `${head}${lhActs()}
       ${secHtml('m-list', '고른 부재', `${qs.length}개 · ${qs.slice(0, 3).map((q) => q.n || '부재').join(', ')}${qs.length > 3 ? '…' : ''}`, list, true)}
       ${secHtml('m-mat', '자재·마감 색', matSum || '바꿀 것 없음', mats)}
       ${secHtml('m-pos', '자리 · 옮기기', `X ${fmt(box.x)} · Y ${fmt(box.y)} · Z ${fmt(box.z)}`, pos, true)}
-      <div class="ds-part-foot ds-pick-foot"><button type="button" class="btn" data-act="ds-pick-align" title="끝·가운데 맞추기 · 같은 간격 · 뒤집기">맞추기</button><button type="button" class="btn" data-act="ds-pick-group" title="${grp ? '묶음을 풀어 하나씩 고르게 (Ctrl+Shift+G)' : '한 묶음으로 — 하나만 눌러도 전체가 골라짐 (Ctrl+G)'}">${grp ? '묶음 풀기' : '묶기'}</button>${!grp && anyGp ? '<button type="button" class="btn" data-act="ds-pick-ungroup" title="고른 것에 든 묶음을 모두 풀기 (Ctrl+Shift+G)">묶음 풀기</button>' : ''}<button type="button" class="btn" data-act="ds-pick-dup" title="한 벌 더 (Ctrl+D)">함께 복제</button><button type="button" class="btn" data-act="ds-pick-flip" data-k="h" title="지금 보는 그림에서 좌우로">좌우 뒤집기</button><button type="button" class="btn" data-act="ds-pick-flip" data-k="v" title="지금 보는 그림에서 위아래로">위아래 뒤집기</button><button type="button" class="btn btn-danger" data-act="ds-part-del" title="함께 고른 것을 모두 지우기 (Del)">모두 지우기</button></div>`;
+      <div class="ds-part-foot ds-pick-foot"><button type="button" class="btn" data-act="ds-pick-align" title="끝·가운데 맞추기 · 같은 간격 · 뒤집기">맞추기</button><button type="button" class="btn" data-act="ds-pick-group" title="${grp ? '묶음을 풀어 하나씩 고르게 (Ctrl+Shift+G)' : '한 묶음으로 — 하나만 눌러도 전체가 골라짐 (Ctrl+G)'}">${grp ? '묶음 풀기' : '묶기'}</button>${!grp && anyGp ? '<button type="button" class="btn" data-act="ds-pick-ungroup" title="고른 것에 든 묶음을 모두 풀기 (Ctrl+Shift+G)">묶음 풀기</button>' : ''}<button type="button" class="btn" data-act="ds-pick-dup" title="한 벌 더 (Ctrl+D)">함께 복제</button><button type="button" class="btn" data-act="ds-mp-save" title="고른 것을 이름 붙여 내 부품에 저장 — 다른 설계에서 ＋ 넣기 → 내 부품">내 부품에 저장</button><button type="button" class="btn" data-act="ds-pick-flip" data-k="h" title="지금 보는 그림에서 좌우로">좌우 뒤집기</button><button type="button" class="btn" data-act="ds-pick-flip" data-k="v" title="지금 보는 그림에서 위아래로">위아래 뒤집기</button><button type="button" class="btn btn-danger" data-act="ds-part-del" title="함께 고른 것을 모두 지우기 (Del)">모두 지우기</button></div>`;
   }
   /** 함께 고른 것의 편집 칸 값 (3.18): 둘레 자리 x·y·z → 모두 옮김, 판 자재 m · 막대 자재 mb · 판 마감 색 fin → 해당하는 것 모두 */
   function pickField(el, t) {
@@ -859,7 +1269,7 @@
     const holeSec = canHole || HL.length ? holeTable(q, HL, canHole) : '';
     const gu = unitOf(el, q.id); // 묶음 안의 부재 (3.19)
     const gpNote = gu.length > 1 ? `<div class="ds-gp-note"><span class="ds-gp-t"><b>묶음 안</b> · 부재 ${gu.length}개 가운데 하나</span><button type="button" class="btn btn-sm" data-act="ds-gp-pick" title="묶음 전체를 고름">묶음 고르기</button><button type="button" class="btn btn-sm" data-act="ds-gp-out" title="이 부재만 묶음에서 빼기">묶음에서 빼기</button></div>` : '';
-    return `${head}${gpNote}
+    return `${head}${gpNote}${lhActs()}
       ${secHtml('p-base', '이름·자재', joinSum([M.name, finName]), base)}
       ${secHtml('p-size', '크기', q.s === 'bar' ? `길이 ${fmt(D().lenOf(q))} mm` : partSize(q), size, true)}
       ${vtab ? secHtml('p-vtx', '꼭짓점 치수', `${q.pts.length}개 · 숫자로 고치기`, vtab) : ''}
@@ -868,7 +1278,7 @@
       ${secHtml('p-shape', '모양 고치기', shapeSum, shape)}
       ${holeSec ? secHtml('p-hole', '구멍', HL.length ? `${HL.length}개 · ${HL.slice(0, 3).map(holeName).join(', ')}${HL.length > 3 ? '…' : ''}` : '없음 · 전선·손잡이 구멍', holeSec, !!HL.length) : ''}
       ${canMove ? secHtml('p-mv', '3D에서 움직임 (문·서랍)', (MV.find((x) => x[0] === (q.mv || '')) || MV[0])[1], `<div class="field"><div class="field-row">${sel2('mv', MV, q.mv || '')}</div></div><p class="props-meta">문(경첩 방향)이나 서랍으로 정하면 3D 보기에서 열립니다.</p>`, !!q.mv) : ''}
-      <div class="ds-part-foot"><button type="button" class="btn" data-act="ds-part-copy">부재 복제</button><button type="button" class="btn btn-danger" data-act="ds-part-del">부재 지우기</button></div>`;
+      <div class="ds-part-foot"><button type="button" class="btn" data-act="ds-part-copy">부재 복제</button><button type="button" class="btn" data-act="ds-mp-save" title="이 부재를 이름 붙여 내 부품에 저장 — 다른 설계에서 ＋ 넣기 → 내 부품">내 부품에 저장</button><button type="button" class="btn btn-danger" data-act="ds-part-del">부재 지우기</button></div>`;
   }
   /** 구멍 표 (3.17): 구멍마다 크기(누르면 숫자 창)·자리(왼쪽·아래 끝에서 가운데까지)·지우기, 아래에 ‘구멍 뚫기’ */
   function holeTable(q, HL, canAdd) {
@@ -951,7 +1361,7 @@
   }
   function paintProps(pane) {
     const el = cur();
-    const key = el ? `${el.id}|${el.kind}|${sel || ''}|${picks(el).join(',')}|${App.ui.tool}|${userParts(el).length}|${listSig(el)}|${fieldsOf(el).map((f) => f.k).join(',')}|${userParts(el).filter((q) => q.gp).map((q) => `${q.id}:${q.gp}`).join(',')}` : 'none';
+    const key = el ? `${el.id}|${el.kind}|${sel || ''}|${picks(el).join(',')}|${App.ui.tool}|${userParts(el).length}|${listSig(el)}|${fieldsOf(el).map((f) => f.k).join(',')}|${userParts(el).filter((q) => q.gp).map((q) => `${q.id}:${q.gp}`).join(',')}|${userParts(el).filter(offLimits).map((q) => `${q.id}${q.lock ? 'L' : ''}${q.hide ? 'H' : ''}`).join(',')}` : 'none'; // 묶음 · 잠금·숨김 (3.20)이 바뀌면 다시 그림
     const badge = document.getElementById('propsBadge');
     if (badge) { badge.hidden = true; App.ui.syncSheetButton(); }
     const partNow = !!(el && sel && el.kind !== 'model' && D().build(el).parts.some((x) => x.id === sel));
@@ -1213,7 +1623,7 @@
   function facesOf(el, skipId, axis) {
     const out = [];
     const skip = skipId instanceof Set ? (id) => skipId.has(id) : (id) => id === skipId; // 함께 옮기는 것들은 빼고 (3.18)
-    D().build(el).parts.forEach((q) => { if (skip(q.id) || q.halo) return; const c = D().corners(q); out.push(Math.min(...c.map((p) => p[axis])), Math.max(...c.map((p) => p[axis]))); });
+    D().build(el).parts.forEach((q) => { if (skip(q.id) || q.halo || q.hide) return; const c = D().corners(q); out.push(Math.min(...c.map((p) => p[axis])), Math.max(...c.map((p) => p[axis]))); }); // 숨긴 부재에는 안 붙음 (3.20)
     return out;
   }
   /** 값 하나를 다른 부재의 면에, 아니면 간격에 붙임. guides를 주면 면에 붙었을 때 그 자리(안내선)를 적어 둠 */
@@ -1566,7 +1976,7 @@
   function boxPick(b) {
     const el = cur();
     if (!el) return 0;
-    const L = DD().layout(el), vis = DD().visNow(el), x0 = Math.min(b.a.x, b.b.x), x1 = Math.max(b.a.x, b.b.x), y0 = Math.min(b.a.y, b.b.y), y1 = Math.max(b.a.y, b.b.y), e = 0.5;
+    const L = DD().layout(el), vis = DD().visNow(el, true), x0 = Math.min(b.a.x, b.b.x), x1 = Math.max(b.a.x, b.b.x), y0 = Math.min(b.a.y, b.b.y), y1 = Math.max(b.a.y, b.b.y), e = 0.5;
     const shown = D().build(el).parts.filter((q) => q.user && !q.halo && (!vis || vis(q)));
     const inside = new Set(shown.filter((q) => {
       const sp = DD().partSpan(q, b.view), p0 = DD().paperOf(L, b.view, sp.lo[0], sp.lo[1]), p1 = DD().paperOf(L, b.view, sp.hi[0], sp.hi[1]);
@@ -1633,7 +2043,7 @@
       const lp = (App.pointerTouch ? 6 : 2) / s;
       this.plab = sel ? polyTaps.find((t) => t.id === sel && w.x >= t.r.x0 - lp && w.x <= t.r.x1 + lp && w.y >= t.r.y0 - lp && w.y <= t.r.y1 + lp) || null : null;
       if (this.plab) this.label = null;
-      const h = DD().hit(el, w, 0, v, nearPx() / s);
+      const h = DD().hit(el, w, 0, v, nearPx() / s, true); // 잠근 부재는 지나침 (3.20): 뒤 부재가 골라지거나, 빈 곳처럼 끌면 화면 이동
       // 1) 손잡이: 끌면 크기 (고른 부재 안을 누르면 옮기기가 먼저, 손잡이 바로 위면 크기). 끌지 않고 떼면 치수 글자 고치기
       const hs = sel ? handlesOf(el) : sizeHandles(el);
       let best = null, bd = hitPx() / s;
@@ -1684,7 +2094,7 @@
         if (c && behindCell(h.part, c) && !sameCell(c, cell)) { this.cellTap = c; this.pan = { x: ev.x, y: ev.y }; return; }
       }
       if (h && h.part) {
-        const stack = DD().hitAll(el, w, v, nearPx() / s), under = sel ? stack.find((x) => x.id === sel) : null;
+        const stack = DD().hitAll(el, w, v, nearPx() / s, true), under = sel ? stack.find((x) => x.id === sel) : null;
         const part = under || h.part;
         if (under && stack.length > 1) this.stack = stack;
         if (ev.touch && part.user) this.startLong(part.id, pickedIds(el).filter((x) => userParts(el).some((q) => q.id === x))); // 길게 누르면 함께 고르기 (3.18)
@@ -1904,11 +2314,13 @@
         return;
       }
       if (this.cellTap) { const c = this.cellTap; this.cellTap = null; setCell(c); return; }
-      const h = el ? DD().hit(el, ev.world, 0, viewNow(), nearPx() / App.plan.view.scale) : null;
+      const h = el ? DD().hit(el, ev.world, 0, viewNow(), nearPx() / App.plan.view.scale, true) : null;
       if (!h || !h.part) {
         if (sel) { sel = null; formKey = ''; refreshPanes(); }
         // 부재가 없는 곳: 판으로 둘러싸인 칸 안이면 그 칸을 고르고, 아니면 고른 칸을 품
-        setCell(h && h.view === 'front' && h.at ? cellAt(el, h.at[0], h.at[1]) : null);
+        const c = h && h.view === 'front' && h.at ? cellAt(el, h.at[0], h.at[1]) : null;
+        setCell(c);
+        if (!c && el && lhCount(el).lock) { const raw = DD().hit(el, ev.world, 0, viewNow(), nearPx() / App.plan.view.scale); if (raw && raw.part && raw.part.lock) lockTip(); } // 잠근 부재를 누름 (3.20)
         renderQuick(); render();
       }
     }
@@ -3172,6 +3584,8 @@
               ${grp ? '<button type="button" class="btn" data-dq="pgroup" aria-pressed="true" title="묶음을 풀어 부재를 하나씩 고르게 (Ctrl+Shift+G)">묶음 풀기</button>' : `<button type="button" class="btn" data-dq="pgroup" aria-pressed="false" title="한 묶음으로 묶기 — 하나만 눌러도 묶음 전체가 골라지고 함께 옮겨짐 (Ctrl+G)${anyGp ? ' · 이미 묶인 것도 새 묶음에 합침' : ''}">묶기</button>`}
               <button type="button" class="btn" data-dq="array" title="같은 간격으로 여러 벌 (서랍 한 벌·선반과 받침을 통째로)">여러 개</button>
               <button type="button" class="btn" data-dq="pmat" title="함께 고른 판·막대의 자재와 마감 색을 한꺼번에">자재·색</button>
+              <button type="button" class="btn" data-dq="plh" title="숨기기 · 이것만 보기 · 잠그기 (Ctrl+Shift+H · Ctrl+Shift+L)">숨김·잠금</button>
+              <button type="button" class="btn" data-dq="pmp" title="고른 것을 이름 붙여 내 부품에 저장 — 다른 설계에서 ＋ 넣기 → 내 부품으로 넣음">부품 저장</button>
             </div>`;
         }
         App.icons.apply(bar);
@@ -3306,12 +3720,14 @@
             <button type="button" class="btn btn-primary ds-q-add ds-q-box" data-dq="box" title="옆판·천판·지판·뒤판으로 된 빈 통을 크기만 넣어 한 번에 — 그다음 빈 칸을 눌러 선반·서랍·문짝을 넣습니다">＋ 통 만들기</button>
             <button type="button" class="btn ds-q-add" data-dq="add" data-k="hp" title="눕힌 판 하나">${plus}가로판</button>
             <button type="button" class="btn ds-q-add" data-dq="add" data-k="vp" title="세운 판 하나">${plus}세로판</button>
-            <button type="button" class="btn ds-q-add" data-dq="add" data-k="bar" title="각재·각파이프">${plus}막대</button>` : open ? `
+            <button type="button" class="btn ds-q-add" data-dq="add" data-k="bar" title="각재·각파이프">${plus}막대</button>
+            <button type="button" class="btn ds-q-add ds-q-mp" data-dq="mp" title="저장해 둔 내 부품(서랍 한 벌 같은 묶음)을 그림을 보고 골라 넣기">내 부품</button>` : open ? `
             <button type="button" class="btn ds-q-add" data-dq="add" data-k="hp" title="선반·바닥판·상판처럼 눕힌 판 (양옆 판 사이에 맞춰 들어감)">${plus}가로판</button>
             <button type="button" class="btn ds-q-add" data-dq="add" data-k="vp" title="옆판·칸막이처럼 세운 판 (위아래 판 사이에 맞춰 들어감)">${plus}세로판</button>
             <button type="button" class="btn ds-q-add" data-dq="add" data-k="fp" title="뒤판·문짝처럼 정면을 보는 판 (뒤쪽에 넣음)">${plus}정면판</button>
             <button type="button" class="btn ds-q-add" data-dq="add" data-k="bar" title="각재·각파이프 (가로로 넣음, 90°로 세움)">${plus}막대</button>
             <button type="button" class="btn ds-q-add" data-dq="add" data-k="led" title="LED 라인 (앞면에)">${plus}LED</button>
+            <button type="button" class="btn ds-q-add ds-q-mp" data-dq="mp" title="저장해 둔 내 부품(서랍 한 벌 같은 묶음)을 그림을 보고 골라 넣기">내 부품</button>
             ${el.kind !== 'free' || tight ? '<button type="button" class="btn ds-q-x" data-dq="add-close" aria-label="부재 넣기 접기" title="접기">✕</button>' : ''}` : ''}
           </div>`;
       }
@@ -3389,6 +3805,9 @@
       case 'pclose': pick = []; sel = null; pickMode = false; formKey = ''; quickKey = ''; refreshPanes(); render(); return true;
       case 'pflip': return flipPicked(btn && btn.dataset.k === 'v' ? 'v' : 'h');
       case 'palign': return alignDialog();
+      case 'plh': return lhChooser();
+      case 'pmp': return mpSaveDialog(); // 고른 것을 내 부품에 저장 (3.20)
+      case 'mp': { if (foldedPhone() && addOpen) { addOpen = null; quickKey = ''; renderQuick(); } return mpDialog(); } // 내 부품 넣기 (3.20)
       case 'pgroup': return pickGroup(cur(), picks()) ? ungroupPicked() : groupPicked();
       case 'pmat': return openPartFields({ sec: 'm-mat' });
       case 'edit': return openPartFields();
@@ -4062,6 +4481,8 @@
           <li><b>함께 고르기</b>: PC는 <b>Shift·Ctrl을 누른 채 부재를 누르면</b> 더하고 빼고, <b>Shift를 누른 채 빈 곳을 끌면</b> 상자 안에 다 들어간 부재를 고릅니다 (<b>Ctrl+A</b>는 직접 넣은 부재 모두). 휴대폰은 부재를 <b>꾹 누르거나</b> 더보기의 <b>더 고르기</b>를 켜고, 누를 때마다 더하고 빼며 빈 곳을 끌면 상자로 고릅니다. 함께 고른 것은 끌거나 화살표로 <b>같이 옮기고</b>, 아래 막대의 <b>복제 · 삭제</b>, 더보기의 <b>맞추기 · 묶기 · 여러 개 · 자재·색</b>을 한 번에 합니다 (실행 취소도 한 번에). <b>편집</b>을 누르면 고른 부재 목록 · 자재·마감 색 · 자리를 한 칸에서 고치고, 목록에서 하나를 누르면 그것만 고릅니다. 풀려면 <b>✕</b>나 Esc.</li>
           <li><b>맞추기</b>: 함께 고른 것의 왼쪽·가운데·오른쪽, 위·가운데·아래, 앞·뒤 끝을 맞춥니다. <b>같은 간격</b>은 양 끝 것은 그대로 두고 사이 틈을 고르게 (셋 이상), 틈을 숫자로 넣으면 첫째부터 그 틈으로 붙여 놓습니다. 좌우·위아래 뒤집기도 이 창에 있습니다.</li>
           <li><b>묶기</b>: 서랍 한 벌처럼 늘 같이 움직이는 부재를 한 묶음으로 (PC: <b>Ctrl+G</b>). 그다음부터는 하나만 눌러도 <b>묶음 전체</b>가 골라지고 끌면 통째로 옮겨집니다. <b>한 번 더 누르면 그 부재 하나만</b> 골라 고칩니다 (편집 칸의 ‘묶음 고르기 · 묶음에서 빼기’). 풀려면 묶음을 고르고 <b>묶음 풀기</b> (Ctrl+Shift+G). 복제·여러 개로 만든 것은 새 묶음이 됩니다.</li>
+          <li><b>숨기기 · 잠그기</b>: 부재를 고르고 편집 칸(여럿이면 더보기의 <b>숨김·잠금</b>)에서. <b>숨기기</b>는 문짝·천판을 치우고 속을 고칠 때 — 2D·3D 작업 화면에서만 빠지고 PDF·부재표·재단에는 그대로 들어갑니다. <b>이것만 보기</b>는 고른 것만 남기고 나머지를 숨깁니다. <b>잠그기</b>는 뒤판·벽처럼 큰 판을 잘못 옮기지 않게 — 눌러도 안 골라지고 그 뒤 부재가 골라지며, 끌면 화면이 움직입니다. 숨기거나 잠근 것이 있으면 위쪽에 <b>주황 단추</b>가 생기고, 누르면 하나씩 또는 모두 풉니다 (PC: <b>Ctrl+Shift+H</b> 숨기기 · <b>Ctrl+Shift+L</b> 잠그기 — 아무것도 안 고르고 누르면 모두 풀기).</li>
+          <li><b>내 부품</b>: 서랍 한 벌·손잡이 세트처럼 자주 쓰는 것을 고르고 편집 칸의 <b>내 부품에 저장</b> (여럿이면 더보기의 <b>부품 저장</b>)으로 이름 붙여 이 기기에 모아 둡니다. 다른 설계에서 <b>＋ 넣기 → 내 부품</b>을 열어 그림을 누르면 지금 부재들 오른쪽 바닥에 한 묶음으로 들어갑니다. 휴대폰↔PC는 내 부품 창의 <b>파일로 내보내기 · 파일 가져오기</b>로 옮깁니다. PC는 <b>Ctrl+C · Ctrl+X · Ctrl+V</b>로 복사·잘라내기·붙여넣기 — 다른 설계에 붙이면 같은 자리, 같은 설계면 옆이나 위로 한 벌씩.</li>
           <li><span class="ds-dot is-teal"></span> 수납장·테이블처럼 값으로 만든 설계는 청록 점을 끌거나 전체 치수 숫자를 눌러 크기를 바꾸고, 하나씩 고치려면 부재를 눌러 <b>부재로 풀어 고치기</b>.</li>
           <li><b>아트월</b>은 정면도에서 바로: <b>구역을 누르면</b> 아래에 마감(도장·웨인스코팅·템바·루바·타일…)·색·치수·나누기가 나오고, 구역 사이의 청록 <b>↔ 점</b>을 끌면 폭이 바뀝니다. <b>니치·TV 자리·선반·하부장·벽난로 자리</b>는 누르고 끌어 옮기고 주황 점으로 크기를 바꿉니다. 아무것도 안 골랐을 때의 <b>＋구역 · ＋니치 · ＋TV · ＋선반 · ＋하부장 · ＋벽난로 · ＋통로</b>로 넣습니다. 구역 <b>치수</b>에서 경계에 세로 조명을 켤 수 있습니다.</li>
           <li><b>틀만</b>(아트월·게이트): 위쪽 표시 단추 <b>틀만</b>을 켜면 마감·바탕판이 빠지고 속 틀과 부재 이름(샛기둥·킹스터드·헤더·크리플…), 개구부의 틀 안치수가 나옵니다 — 그때는 틀 부재를 눌러 길이를 봅니다.</li></ul>
@@ -4168,7 +4589,7 @@
     pv.el = el; pv.B = B; pv.sel = sel; pv.doors = doors; pv.ver++;
     box.dataset.ver = String(pv.ver);
     if (el.kind === 'model') return previewModel(el);
-    const m = D().toModel(el, { pick: sel, hideDoors: !doors }), wasEmpty = box.classList.contains('is-empty');
+    const m = D().toModel(el, { pick: sel, hideDoors: !doors, hideHidden: true }), wasEmpty = box.classList.contains('is-empty'); // 숨긴 부재는 작업 화면처럼 미리보기에서도 뺌 (3.20)
     box.classList.toggle('is-empty', !m);
     if (wasEmpty !== !m && App.ui.mobile && App.ui.mobile.matches) refitSoon(); // 휴대폰: 타일이 나타나거나 사라지면(첫 부재를 넣음·다 지움) 도면 자리를 다시 맞춤
     if (!m) return;
@@ -4263,8 +4684,11 @@
       case 'ds-pick-one': return btn ? setPicks([btn.dataset.id]) : null; // 함께 고른 것 중 하나만 (3.18)
       case 'ds-pick-out': return btn ? togglePick(btn.dataset.id) : null;
       case 'ds-pick-dup': return dupPart();
+      case 'ds-mp-save': return mpSaveDialog(); // 내 부품에 저장 (3.20)
       case 'ds-pick-flip': return flipPicked(btn && btn.dataset.k === 'v' ? 'v' : 'h');
       case 'ds-pick-align': return alignDialog();
+      case 'ds-lh-hide': case 'ds-lh-lock': { const n = lockHide(name === 'ds-lh-hide' ? 'hide' : 'lock'); if (n && compactBar() && App.ui.sheet) App.ui.sheet.set(0); return n; } // 휴대폰: 편집 칸을 닫아 도면을 보이게 (3.20)
+      case 'ds-lh-iso': return isolatePicked();
       case 'ds-pick-group': return pickGroup(cur(), picks()) ? ungroupPicked() : groupPicked();
       case 'ds-pick-ungroup': return ungroupPicked();
       case 'ds-gp-pick': { const el = cur(); if (!el || !sel) return null; return setPicks(lastAs(unitOf(el, sel), sel)); }
@@ -4469,6 +4893,8 @@
     toggle('btnDsDims', 'designDims');
     toggle('btnDsHidden', 'designHidden');
     toggle('btnDsDoors', 'designDoors');
+    const lhb = document.getElementById('btnDsLocks'); // 잠금·숨김 단추 (3.20): 풀기·다시 보이기 창
+    if (lhb) lhb.addEventListener('click', () => { closeShow(); lhDialog(); });
     // 보는 그림 (정면·평면·측면·입체·전체)
     const views = document.getElementById('dsViews');
     if (views) views.addEventListener('click', (e) => {
@@ -4583,6 +5009,7 @@
       // 실행 취소로 설계물이 사라졌으면 고른 것을 비움
       const el = cur();
       if (sel && el && !D().build(el).parts.some((q) => q.id === sel)) { sel = null; formKey = ''; }
+      if (sel && el && offLimits(userParts(el).find((q) => q.id === sel))) { sel = null; pick = []; formKey = ''; } // 다시 하기로 잠기거나 숨겨짐 (3.20)
       if (pick.length) picks(el); // 함께 고른 것 중 없어진 부재는 뺌
       holdAnchor(); // 되돌리기·다시 하기로 그림의 기준점이 밀려도 화면에서는 제자리에
       syncBar();
@@ -4639,6 +5066,13 @@
     /** 묶음 · 맞추기 (3.19): 그냥 누름(묶음이면 통째로) · 여럿 중 하나를 누름 · 묶기 · 묶음 풀기 · 이 부재가 든 덩어리 · 고른 것이 묶음 하나인지 · 맞추기 · 같은 간격 · 맞추기 창 */
     tapPart, reducePick, group: groupPicked, ungroup: ungroupPicked, unitOf: (id) => (cur() ? unitOf(cur(), id) : [id]), pickGroup: () => pickGroup(cur(), picks()),
     align: alignPicked, spread: spreadPicked, alignDialog,
+    /** 잠금·숨김 (3.20): 고른 것 잠그기 · 숨기기 · 이것만 보기 · 풀기('lock'|'hide'|'all', ids) · 관리 창 · 고르기 창 · 잠근 부재 안내 · 개수 */
+    lock: () => lockHide('lock'), hide: () => lockHide('hide'), isolate: isolatePicked, release: lhRelease, lhDialog, lhChooser, lockTip, lhCount: () => lhCount(cur()),
+    /** 내 부품 (3.20): 목록 · 고른 것 저장(창) · 넣기 · 창 · 파일로 내보내기 · 파일 글 합치기 / PC 복사·잘라내기·붙여넣기 */
+    myParts: { list: mpList, save: mpSaveDialog, insert: mpInsert, dialog: mpDialog, export: mpExport, merge: mpMerge, max: MP_MAX },
+    copy: () => copyParts(false), cut: () => copyParts(true), paste: pasteParts, hasClip: () => !!lsGet(CLIP_KEY),
+    /** PC 글쇠: 고른 것이 있으면 숨기기·잠그기, 없으면 모두 다시 보이기·잠금 풀기 */
+    lhKey(kind) { const el = cur(); if (el && pickedIds(el).some((id) => userParts(el).some((q) => q.id === id))) return lockHide(kind); const n = lhRelease(kind); App.ui.toast(n ? (kind === 'hide' ? `숨긴 부재 ${n}개를 다시 보입니다.` : `잠근 부재 ${n}개를 풀었습니다.`) : `${kind === 'hide' ? '숨길' : '잠글'} 부재를 먼저 고르세요.`); return n; },
     /** 함께 고르기 (3.18): 고른 것들(둘 이상일 때) · 바꾸기 · 더하고 빼기 · 모두 · 켜기/끄기 · 둘레 상자 · 뒤집기 · 함께 옮기기 */
     picked: () => picks(), setPicks, togglePick, pickAll, pickMode: () => pickMode,
     setPickMode(on) { pickMode = !!on; quickKey = ''; renderQuick(); render(); return pickMode; },

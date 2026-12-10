@@ -91,7 +91,7 @@ const J = (v) => JSON.stringify(v);
   /* 더보기: 조금씩 옮기기 · 뒤집기 · 자재·색 */
   await openMore(m);
   const ops2 = await m.evaluate(() => { const bs = [...document.querySelectorAll('#dsQuick .ds-q-ops .btn')]; return { t: bs.map((b) => b.textContent.trim()), rows: new Set(bs.map((b) => Math.round(b.getBoundingClientRect().top))).size, r: Math.max(...bs.map((b) => Math.round(b.getBoundingClientRect().right))), nudge: document.querySelectorAll('#dsQuick .ds-q-nudge .btn').length }; });
-  ok('phone: the group’s “더보기” has nudge arrows and 더 고르기 · 모두 · 맞추기 · 묶기 · 여러 개 · 자재·색 (3.19: flips moved into 맞추기; two lines, fitting)', J(ops2.t) === J(['더 고르기', '모두', '맞추기', '묶기', '여러 개', '자재·색']) && ops2.rows === 2 && ops2.r <= 412 && ops2.nudge >= 7, J(ops2));
+  ok('phone: the group’s “더보기” has nudge arrows and 더 고르기 · 모두 · 맞추기 · 묶기 · 여러 개 · 자재·색 · 숨김·잠금 · 부품 저장 (3.19: flips moved into 맞추기; 3.20: four a line, two lines, fitting)', J(ops2.t) === J(['더 고르기', '모두', '맞추기', '묶기', '여러 개', '자재·색', '숨김·잠금', '부품 저장']) && ops2.rows === 2 && ops2.r <= 412 && ops2.nudge >= 7, J(ops2));
   await shot(m, 'phone-more');
   await m.evaluate(() => { document.querySelector('#dsQuick [data-dq="nudge"][data-d="1,0"]').click(); }); await m.waitForTimeout(300);
   lp = await part(m, 'lp'); sh = await part(m, 'sh');
@@ -197,7 +197,7 @@ const J = (v) => JSON.stringify(v);
   await shot(p, 'pc-picked');
   /* 편집 칸 (PC는 오른쪽에 바로) */
   const gq = await p.evaluate(() => { const q = document.getElementById('dsPart'); return q ? { head: (q.querySelector('.ds-ph') || {}).textContent.replace(/\s+/g, ' ').trim(), rows: q.querySelectorAll('.ds-pick-row').length, foot: [...q.querySelectorAll('.ds-pick-foot .btn')].map((b) => b.textContent.trim()) } : null; });
-  ok('PC: the side panel shows the group (부재 2개 · two rows · 맞추기 · 묶기 · 함께 복제 · 뒤집기 · 모두 지우기)', gq && /부재 2개/.test(gq.head) && /782 × 400 × 720/.test(gq.head) && gq.rows === 2 && J(gq.foot) === J(['맞추기', '묶기', '함께 복제', '좌우 뒤집기', '위아래 뒤집기', '모두 지우기']), J(gq));
+  ok('PC: the side panel shows the group (부재 2개 · two rows · 맞추기 · 묶기 · 함께 복제 · 내 부품에 저장 · 뒤집기 · 모두 지우기)', gq && /부재 2개/.test(gq.head) && /782 × 400 × 720/.test(gq.head) && gq.rows === 2 && J(gq.foot) === J(['맞추기', '묶기', '함께 복제', '내 부품에 저장', '좌우 뒤집기', '위아래 뒤집기', '모두 지우기']), J(gq));
   await p.evaluate(() => { const t = document.querySelector('#dsPart [data-pick="x"]'); t.value = '100'; t.dispatchEvent(new Event('change', { bubbles: true })); }); await p.waitForTimeout(400);
   lp = await part(p, 'lp'); sh = await part(p, 'sh');
   ok('…typing X 100 moves the group so its left end is at 100', lp.x === 100 && sh.x === 118, J([lp.x, sh.x]));

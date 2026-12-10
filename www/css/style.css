@@ -2313,6 +2313,52 @@ tr.is-warn th, tr.is-warn td { color: #b45309; }
 .ds-gp-note { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 2px 0 8px; padding: 6px 8px; border: 1px dashed #e8590c; border-radius: 8px; }
 .ds-gp-t { flex: 1 1 auto; min-width: 0; font-size: 12.5px; color: var(--fg-muted); }
 .ds-gp-t b { color: #e8590c; }
+/* 3.20: 잠금·숨김 — 위쪽 단추(있을 때만), 편집 칸 위쪽 한 줄, 관리 창의 줄, 고르기 창의 큰 단추 · 함께 고르기 더보기 줄은 네 개씩 두 줄 */
+:root[data-mode="design"] .ds-lh-chip[hidden] { display: none !important; }
+.ds-lh-chip { gap: 8px; color: #c2410c; border-color: rgba(232, 89, 12, 0.55); background: rgba(255, 244, 230, 0.96); font-weight: 700; white-space: nowrap; }
+.ds-lh-seg { display: inline-flex; align-items: center; gap: 3px; }
+.ds-lh-seg[hidden] { display: none; }
+.ds-lh-seg + .ds-lh-seg { padding-left: 8px; border-left: 1px solid rgba(232, 89, 12, 0.35); }
+.ds-lh-w { margin-right: 1px; }
+@media (max-width: 768px) { .ds-lh-w { display: none; } .ds-lh-chip { gap: 6px; padding-left: 10px; padding-right: 10px; } .ds-lh-seg + .ds-lh-seg { padding-left: 6px; } }
+:root[data-theme="dark"] .ds-lh-chip { color: #ffa94d; background: rgba(60, 34, 12, 0.92); }
+.ds-lh-acts { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
+.ds-lh-acts .btn { flex: 1 1 auto; min-width: 0; min-height: 36px; justify-content: center; white-space: nowrap; padding-left: 8px; padding-right: 8px; }
+.ds-lh-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.ds-lh-row { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; }
+.ds-lh-nm { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.ds-lh-nm b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ds-lh-nm small { font-size: 11.5px; color: var(--fg-muted); }
+.ds-lh-row .btn { flex: none; min-width: 64px; min-height: 40px; justify-content: center; }
+.ds-lh-pick { display: flex; flex-direction: column; gap: 8px; }
+.ds-lh-opt { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 10px 12px; min-height: 56px; }
+.ds-lh-opt small { font-size: 12px; color: var(--fg-muted); font-weight: 500; white-space: normal; }
+/* 내 부품 (3.20): 저장 창 · 고르는 창 (그림 카드) */
+.ds-mp-save { display: flex; flex-direction: column; gap: 10px; }
+.ds-mp-shot { display: block; width: 100%; max-width: 320px; height: 150px; margin: 0 auto; border: 1px solid var(--line); border-radius: 10px; background: var(--canvas-bg); }
+.ds-mp { display: flex; flex-direction: column; gap: 8px; }
+.ds-mp-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 8px; font-size: 12px; color: var(--fg-muted); }
+.ds-mp-count { font-weight: 700; }
+.ds-mp-list { max-height: min(56vh, 520px); overflow-y: auto; overscroll-behavior: contain; }
+.ds-mp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+.ds-mp-card { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); overflow: hidden; }
+.ds-mp-pick { display: flex; flex-direction: column; align-items: stretch; gap: 2px; min-width: 0; padding: 0 0 8px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; touch-action: manipulation; }
+.ds-mp-pick:hover, .ds-mp-pick:focus-visible { background: var(--accent-soft); }
+.ds-mp-thumb { display: block; width: 100%; height: 104px; background: var(--canvas-bg); border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+.ds-mp-n { padding: 0 8px; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ds-mp-pick small { padding: 0 8px; font-size: 11.5px; color: var(--fg-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ds-mp-edit { display: none; gap: 6px; padding: 0 8px 8px; }
+.ds-mp.is-edit .ds-mp-edit { display: flex; flex-direction: column; }
+.ds-mp.is-edit .ds-mp-pick { cursor: default; pointer-events: none; padding-bottom: 4px; }
+.ds-mp.is-edit .ds-mp-pick .ds-mp-n { display: none; }
+.ds-mp-in { width: 100%; min-width: 0; height: 36px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--fg); font: inherit; font-size: 14px; }
+.ds-mp-edit .btn { min-height: 34px; justify-content: center; }
+.ds-mp-empty { margin: 4px 0; padding: 14px; border: 1px dashed var(--line); border-radius: 10px; font-size: 13px; line-height: 1.55; color: var(--fg-muted); }
+.ds-mp-tools { flex-wrap: wrap; gap: 6px; }
+.ds-mp-tools .btn { flex: 1 1 auto; justify-content: center; }
+.ds-mp-tools .btn[hidden] { display: none; }
+@media (max-width: 420px) { .ds-mp-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ds-mp-thumb { height: 92px; } }
+.ds-quick.is-compact.is-open[data-state="pick"] .ds-q-ops:has(> .btn:nth-child(7)) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 
 /* ── 3.11: 아트월을 화면에서 바로 — 구역·개구부를 고르면 아래 막대에 마감·종류 고르기 ── */
 .ds-q-chips { gap: 5px; }
@@ -2375,3 +2421,8 @@ tr.is-warn th, tr.is-warn td { color: #b45309; }
 .ds-hole-size .field.is-off { opacity: 0.45; }
 .ds-hole-pre { flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
 .ds-hole-pre .btn-sm, .ds-hole-size + .field-grid + .btn-row .btn-sm { min-height: 34px; }
+/* 3.20: 좁은 휴대폰(400px 아래)에서 넣기 줄이 일곱 칸(내 부품 포함)이면 네 칸씩 두 줄로 — 글자가 잘리지 않게 */
+@media (max-width: 399px) {
+  .fold-tools .ds-quick.is-compact[data-state="add"].is-addopen .ds-q-main:has(> .ds-q-mp):has(> .btn:nth-child(7)) { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+  .fold-tools .ds-quick.is-compact[data-state="add"].is-addopen .ds-q-main:has(> .ds-q-mp):has(> .btn:nth-child(7)) .ds-q-x { width: auto; }
+}

@@ -207,6 +207,8 @@
         <button type="button" class="ds-view" role="tab" data-dview="all" aria-selected="false" title="네 그림을 한 장에 — PDF와 같은 배치 (5)">전체</button>
         <button type="button" class="ds-view" role="tab" data-dview="asm" aria-selected="false" title="조립도 — 부재를 벌려 놓고 부품 기호(A, B, C…)를 붙인 그림. 기호는 집계·부재표와 같음 (6)">조립</button>
       </div>
+      <!-- 3.20: 잠그거나 숨긴 부재가 있을 때만 — 누르면 풀기·다시 보이기 창 -->
+      <button type="button" class="stage-pill ds-lh-chip design-only" id="btnDsLocks" hidden title="잠그거나 숨긴 부재 — 눌러서 풀기·다시 보이기"><span class="ds-lh-seg" data-lhs="lock"><span class="ico ico-sm" data-icon="lock"></span><span class="ds-lh-w">잠금</span><b class="ds-lh-n">0</b></span><span class="ds-lh-seg" data-lhs="hide"><span class="ico ico-sm" data-icon="eyeoff"></span><span class="ds-lh-w">숨김</span><b class="ds-lh-n">0</b></span></button>
       <div class="menu-wrap ds-show-wrap design-only">
         <!-- 휴대폰: 지금 설계물 이름이 적힌 단추 하나 — 누르면 설계물 목록·새 설계·표시(치수·숨은선·문짝·미리보기)·3D 보기·쓰는 법 -->
         <button type="button" class="stage-pill ds-show-btn" id="btnDsShow" aria-expanded="false" aria-controls="dsShows" title="설계물 바꾸기 · 새 설계 · 치수·숨은선·문짝 보이기"><span class="ds-show-name" id="dsShowName">설계물</span><span class="ico ico-sm" data-icon="chevron"></span></button>
